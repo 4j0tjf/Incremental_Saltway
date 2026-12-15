@@ -4,7 +4,7 @@ import {
 } from './data';
 import { DX, DY, T, type Building, type Dir, type Player, type Segment, type World } from './types';
 import {
-  accepts, buildingAt, canPlace, capacity, emptyInv, findInteract, idx, inBounds, invTotal, isWaterType, outlets, rebuild,
+  accepts, bucketOf, buildingAt, canPlace, capacity, emptyInv, findInteract, freshHist, idx, inBounds, invTotal, isWaterType, outlets, rebuild,
 } from './world';
 
 /** Every change to the world arrives as a command, so co-op can feed the same queue later (GDD 26). */
@@ -113,7 +113,7 @@ function apply(w: World, c: Command) {
       s.money -= r.cost;
       s.buildings.push({
         id: s.nextId++, kind: c.kind, x: c.x, y: c.y, w: def.w, h: def.h, dir: c.dir,
-        inp: emptyInv(), out: emptyInv(), prog: 0, busy: false, status: 'idle', paid: r.cost,
+        inp: emptyInv(), out: emptyInv(), prog: 0, busy: false, status: 'idle', paid: r.cost, ...freshHist(w.s.time),
       });
       rebuild(w);
       w.events.push({ type: 'built', kind: c.kind });
@@ -219,7 +219,7 @@ function scrape(w: World, p: Player, dt: number) {
     p.hitTimer -= HIT_TIME;
     s.dmg[k]++;
     if (s.dmg[k] < s.hard[k]) {
-      w.events.push({ type: 'hit' });
+      w.events.push({ type: 'hit', k });
       continue;
     }
     // Broken: one salt, +50% with the wide blade, fractions carried over (GDD 9).
@@ -236,9 +236,9 @@ function scrape(w: World, p: Player, dt: number) {
     s.recovery.salt += Math.max(0, whole - space);
     s.stats.removed++;
     s.stats.removedTimes.push(s.time);
-    w.events.push({ type: 'break' });
+    w.events.push({ type: 'break', k, n: whole });
     if (flood(w, tt.x, tt.y)) {
-      w.events.push({ type: 'water' });
+      w.events.push({ type: 'water', k });
       rebuild(w); // segments may get longer
     }
     break;
@@ -266,7 +266,15 @@ function updatePower(w: World) {
 function produce(w: World, dt: number) {
   const { s } = w;
   const ratio = s.power.ratio;
+  const sec = bucketOf(s);
   for (const b of s.buildings) {
+    // Working this tick, for the 60 s utilisation shown in the factory window (GDD 24).
+    const worked =
+      b.kind === 'intake' ? b.out.salt < INTAKE_CAP
+      : b.kind === 'press' ? (b.busy || (b.inp.salt >= 2 && b.out.brick < PRESS_OUT_CAP)) && ratio > 0
+      : b.kind === 'shipper' ? b.inp.salt + b.inp.brick > 0 && ratio > 0
+      : b.kind === 'wheel';
+    if (worked) b.busyHist[sec]++;
     switch (b.kind) {
       case 'intake': {
         if (b.out.salt < INTAKE_CAP) {
@@ -388,6 +396,7 @@ function deliver(w: World, target: Segment['target'], item: Item): boolean {
   const b = w.d.byId.get(target.id);
   if (!b || !accepts(b, item)) return false;
   b.inp[item]++;
+  b.recvHist[bucketOf(w.s)]++;
   if (b.kind === 'press' && !w.s.stats.firstPressFeed) w.s.stats.firstPressFeed = true;
   return true;
 }
@@ -435,6 +444,11 @@ export function step(w: World, commands: Command[] = []) {
   const { s } = w;
   applyCommands(w, commands);
   const dt = TICK;
+  // A new second starts: clear that slot of every building's one-minute history.
+  if (Math.round(s.time * 10) % 10 === 0) {
+    const sec = bucketOf(s);
+    for (const b of s.buildings) b.busyHist[sec] = b.recvHist[sec] = 0;
+  }
   for (const p of s.players) {
     movePlayer(w, p, dt);
     scrape(w, p, dt);

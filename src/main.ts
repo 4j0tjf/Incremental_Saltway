@@ -2,19 +2,20 @@ import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, TICK, UPGRADE_ORDER, UPGRADES, ty
 import { deserialize, SAVE_KEY, serialize } from './sim/save';
 import { applyCommands, step, targetTile, type Command } from './sim/step';
 import type { Dir, World } from './sim/types';
-import { canPlace, createWorld, findInteract } from './sim/world';
+import { canPlace, createWorld, diagnose, findInteract } from './sim/world';
 import { Renderer, VIEW_H, VIEW_W, type BuildCursor } from './render/renderer';
-import type { Icons } from './render/sprites';
+import { loadArt, type Icons } from './render/sprites';
 import { Sfx } from './ui/audio';
-import { machines, renderDock, renderFactory, renderKeys, renderMenu, renderSheet, show, toast, updateHud, type MenuItem, type Mode } from './ui/hud';
+import { LINE, renderDock, renderFactory, renderKeys, renderMenu, renderSheet, show, toast, updateHud, type MenuItem, type Mode } from './ui/hud';
 
-const ICON_NAMES = ['anchor', 'bolt', 'box', 'brick', 'buoy', 'coin', 'dock', 'factory', 'flag', 'gear', 'hammer', 'press', 'pump', 'salt'];
+const ICON_NAMES = ['anchor', 'bolt', 'box', 'brick', 'buoy', 'chart', 'clock', 'coin', 'dock', 'factory', 'flag', 'gear', 'hammer', 'press', 'pump', 'rake', 'salt', 'wave'];
 const icons: Icons = {};
 for (const n of ICON_NAMES) {
   const img = new Image();
   img.src = `icons/${n}.svg`;
   icons[n] = img;
 }
+loadArt('art/');
 
 const stage = document.getElementById('stage')!;
 const fit = () => document.documentElement.style.setProperty('--s', String(Math.min(innerWidth / VIEW_W, innerHeight / VIEW_H)));
@@ -66,10 +67,10 @@ let toldWater = false;
 // ── menu ──
 function menuItems(): MenuItem[] {
   const items: MenuItem[] = [];
-  if (saved) items.push({ id: 'continue', title: '이어하기', sub: '이 기기에 저장한 흰부두에서 계속합니다.', icon: 'anchor' });
+  if (saved) items.push({ id: 'continue', title: '이어하기', sub: '이 기기에 저장한 흰부두에서 계속합니다.', icon: 'dock' });
   items.push({ id: 'new', title: saved ? '혼자 하기 · 새로 시작' : '혼자 하기', sub: '흰부두에서 처음부터 시작합니다.', icon: 'hammer' });
-  items.push({ id: 'coop', title: '협동 군도 만들기', sub: '2~4인 협동은 알파 단계에서 열립니다.', icon: 'flag', off: true });
-  items.push({ id: 'join', title: '초대로 참가', sub: '초대 코드 입력은 알파 단계에서 열립니다.', icon: 'box', off: true });
+  items.push({ id: 'coop', title: '협동 군도 만들기', sub: '2~4인 협동은 알파 단계에서 열립니다.', icon: 'anchor', off: true });
+  items.push({ id: 'join', title: '초대로 참가', sub: '초대 코드 입력은 알파 단계에서 열립니다.', icon: 'chart', off: true });
   return items;
 }
 
@@ -94,7 +95,7 @@ function setMode(m: Mode) {
   mode = m;
   show('menu', m === 'menu');
   show('sheet', m === 'build');
-  show('goal', m !== 'build' && m !== 'menu');
+  show('goal', m !== 'build' && m !== 'menu' && m !== 'chart');
   show('modal', m === 'factory' || m === 'dock');
   show('pausebox', m === 'pause');
   if (m !== 'build') cursor = null;
@@ -131,11 +132,16 @@ function refreshPanels() {
 function handleEvents() {
   for (const e of world.events) {
     switch (e.type) {
-      case 'hit': sfx.play('hit'); break;
-      case 'break': sfx.play('break'); break;
+      case 'hit': sfx.play('hit'); renderer.burst(world, e.k, 'hit'); break;
+      case 'break':
+        sfx.play('break');
+        renderer.burst(world, e.k, 'break');
+        if (e.n) renderer.pop(world, e.k, `소금 +${e.n}`);
+        break;
       case 'water':
         sfx.play('water');
-        if (!toldWater) toast('물길이 열렸어요. 물 위에서는 뗏목을 탑니다.');
+        renderer.burst(world, e.k, 'water');
+        if (!toldWater) toast('바닷물이 새 수로로 흘러듭니다. 물 위에서는 뗏목을 탑니다.');
         toldWater = true;
         break;
       case 'full': toast('짐이 가득 찼어요. 부두로 돌아가 E로 하역하세요.', 'err'); sfx.play('error'); break;
@@ -165,6 +171,7 @@ const MOVE: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], Ke
 addEventListener('keydown', (e) => {
   sfx.unlock();
   if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.repeat && e.code === 'Tab') return;
   held.add(e.code);
   const code = e.code;
   if (code === 'KeyM' && !e.repeat) {
@@ -209,12 +216,18 @@ addEventListener('keydown', (e) => {
       }
       if (code === 'KeyB') openBuild();
       if (code === 'KeyQ') {
-        factorySel = 0;
+        // Open on the stage the trouble is next to, else on the press (boards 05, 06).
+        const problem = diagnose(world);
+        factorySel = problem?.link === 1 ? 2 : 1;
         setMode('factory');
       }
       if (code === 'Space') setMode('pause');
+      if (code === 'Tab') setMode('chart');
       break;
     }
+    case 'chart':
+      if (code === 'Tab' || code === 'Escape') setMode('play');
+      break;
     case 'build': {
       if (!cursor) break;
       const mv = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[code as 'KeyW'];
@@ -246,13 +259,18 @@ addEventListener('keydown', (e) => {
       break;
     }
     case 'factory': {
-      const n = machines(world).length;
-      if (code === 'ArrowLeft' || code === 'KeyA') factorySel = (factorySel + n - 1) % Math.max(1, n);
-      if (code === 'ArrowRight' || code === 'KeyD') factorySel = (factorySel + 1) % Math.max(1, n);
-      if (code === 'KeyE' && n) {
-        mark = { id: machines(world)[factorySel].id, until: performance.now() / 1000 + 5 };
-        setMode('play');
-        break;
+      // The production line: intake → press → shipper (boards 05, 06).
+      const n = LINE.length;
+      if (code === 'ArrowLeft' || code === 'KeyA') factorySel = (factorySel + n - 1) % n;
+      if (code === 'ArrowRight' || code === 'KeyD') factorySel = (factorySel + 1) % n;
+      if (code === 'KeyE') {
+        const problem = diagnose(world);
+        const id = problem?.mark || world.s.buildings.find((b) => b.kind === LINE[factorySel])?.id;
+        if (id) {
+          mark = { id, until: performance.now() / 1000 + 5 };
+          setMode('play');
+          break;
+        }
       }
       if (code === 'Escape' || code === 'KeyQ') setMode('play');
       refreshPanels();
@@ -336,6 +354,8 @@ function frame(now: number) {
   if (mode === 'build' && cursor) cursor.ok = canPlace(world, cursor.kind, cursor.x, cursor.y).ok;
   renderer.render(world, pos, t, a, {
     building: mode === 'build',
+    chart: mode === 'chart',
+    play: mode === 'play',
     cursor: mode === 'build' ? cursor : null,
     mark,
     interact: mode === 'play' ? findInteract(world, world.s.players[0]) : null,

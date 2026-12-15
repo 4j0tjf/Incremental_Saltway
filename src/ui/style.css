@@ -83,7 +83,7 @@ small { font-size: 13px; }
 .ups .max { color: var(--go); }
 .ups .poor { color: var(--stop); }
 
-#menu { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(13, 63, 70, 0.45); }
+#menu { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(13, 63, 70, 0.28); }
 #menu .box { display: grid; gap: 12px; width: 460px; }
 #menu h1 { margin: 0; text-align: center; font-size: 84px; color: #fff6dc; text-shadow: 0 5px 0 var(--ink), 4px 0 0 var(--ink), -4px 0 0 var(--ink), 0 -4px 0 var(--ink); letter-spacing: 4px; }
 #menu .tagline { justify-self: center; background: var(--ink); color: var(--paper); padding: 6px 18px; margin-bottom: 8px; }
@@ -96,3 +96,17 @@ small { font-size: 13px; }
 #menu .foot { text-align: center; color: #fff6dc; font-size: 14px; }
 #pausebox { left: 50%; top: 42%; transform: translate(-50%, -50%); text-align: center; padding: 18px 34px; font-size: 18px; }
 #pausebox b { display: block; font-size: 28px; margin-bottom: 6px; }
+
+/* Boards 02, 05, 06: icons in the key bar, a production line with links, a warning with what to do. */
+#keys img { width: 20px; height: 20px; vertical-align: -4px; margin-right: 4px; image-rendering: pixelated; }
+#keys span span.key + img { margin-left: 2px; }
+.stages.line { align-items: center; gap: 6px; }
+.stages.line > div.none { opacity: 0.55; }
+.stages .link { flex: none; font-size: 30px; font-weight: 700; color: var(--ink); width: 26px; text-align: center; }
+.stages .link.cut { color: var(--stop); }
+.st.dim { color: #7a5232; }
+.kv.util { border-bottom: 2px solid #e3c486; padding-bottom: 6px; }
+.kv span img { vertical-align: -5px; }
+.note.warn { display: flex; gap: 10px; align-items: flex-start; background: #f8c99b; color: var(--ink); border-color: #d98a4e; }
+.note.warn b { color: var(--stop); font-size: 16px; }
+.note.warn img { flex: none; image-rendering: pixelated; }

@@ -1,4 +1,4 @@
-import { BUILD, buildCost, BASE_CAPACITY, INTERACT_RANGE, PRESS_IN_CAP, SEGMENT_MAX, SHIP_CAP, WHEEL_MIN_WATER, type BuildKind, type Item } from './data';
+import { BUILD, buildCost, BASE_CAPACITY, INTERACT_RANGE, ITEM_NAME, PRESS_IN_CAP, SEGMENT_MAX, SHIP_CAP, WHEEL_MIN_WATER, type BuildKind, type Item } from './data';
 import { DOCK, generateMap, START } from './map';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
 
@@ -11,7 +11,7 @@ export function newPlayer(id: number): Player {
 
 export function createState(seed = 1): SimState {
   const map = generateMap(seed);
-  const dock: Building = { id: 1, kind: 'dock', ...DOCK, dir: 1, inp: emptyInv(), out: emptyInv(), prog: 0, busy: false, status: 'ok', paid: 0 };
+  const dock: Building = { id: 1, kind: 'dock', ...DOCK, dir: 1, inp: emptyInv(), out: emptyInv(), prog: 0, busy: false, status: 'ok', paid: 0, ...freshHist(0) };
   return {
     version: 1,
     seed,
@@ -30,7 +30,16 @@ export function createState(seed = 1): SimState {
   };
 }
 
+export const freshHist = (born: number) => ({ born, busyHist: new Array<number>(60).fill(0), recvHist: new Array<number>(60).fill(0) });
+/** Slot of the one-minute history that the current second writes to. */
+export const bucketOf = (s: SimState) => Math.floor(s.time + 1e-6) % 60;
+
 export function createWorld(s: SimState = createState()): World {
+  // Saves from before the history existed load with an empty minute.
+  for (const b of s.buildings) {
+    if (!Array.isArray(b.busyHist) || b.busyHist.length !== 60 || !Array.isArray(b.recvHist) || b.recvHist.length !== 60) Object.assign(b, freshHist(s.time));
+    if (typeof b.born !== 'number') b.born = s.time;
+  }
   const w: World = { s, d: emptyDerived(s), events: [], dirty: true };
   rebuild(w);
   return w;
@@ -225,4 +234,135 @@ export function findInteract(w: World, p: Player): InteractTarget {
     }
   }
   return best;
+}
+
+// ── factory diagnosis (GDD 24: utilisation → cause → E marks the spot) ──
+
+/** Share of the last minute (or of its life, if younger) a building spent working, 0..1. */
+export function utilization(w: World, b: Building): number {
+  const span = Math.min(60, Math.max(1, Math.floor(w.s.time - b.born)));
+  const sec = bucketOf(w.s);
+  let busy = 0;
+  // The current second is still filling, so count the `span` full seconds before it.
+  for (let i = 1; i <= span; i++) busy += b.busyHist[(sec - i + 60) % 60];
+  return Math.min(1, busy / (span * 10));
+}
+
+/** Items a building received per second over the last `secs` full seconds. */
+export function intakeRate(w: World, b: Building, secs = 10): number {
+  const span = Math.min(secs, Math.max(1, Math.floor(w.s.time - b.born)));
+  const sec = bucketOf(w.s);
+  let n = 0;
+  for (let i = 1; i <= span; i++) n += b.recvHist[(sec - i + 60) % 60];
+  return n / span;
+}
+
+export const DIR_NAME = ['북', '동', '남', '서'];
+
+/** Korean particle after a word: 이/가, 을/를, 은/는, 으로/로. */
+export function josa(word: string, withCoda: string, without: string): string {
+  const c = word.charCodeAt(word.length - 1);
+  if (c < 0xac00 || c > 0xd7a3) return word + without;
+  const coda = (c - 0xac00) % 28;
+  if (withCoda === '으로') return word + (coda === 0 || coda === 8 ? '로' : '으로');
+  return word + (coda ? withCoda : without);
+}
+
+/** "압축기 동쪽" for a tile: the nearest machine or dock and the side the tile is on. */
+export function placeName(w: World, x: number, y: number): string {
+  let best: Building | undefined;
+  let bestD = Infinity;
+  for (const b of w.s.buildings) {
+    if (b.kind === 'buoy') continue;
+    const d = Math.hypot(b.x + b.w / 2 - (x + 0.5), b.y + b.h / 2 - (y + 0.5));
+    if (d < bestD) {
+      best = b;
+      bestD = d;
+    }
+  }
+  if (!best) return '';
+  const name = best.kind === 'dock' ? '부두' : BUILD[best.kind].name;
+  const dx = x + 0.5 - (best.x + best.w / 2);
+  const dy = y + 0.5 - (best.y + best.h / 2);
+  const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0;
+  return `${name} ${DIR_NAME[dir]}쪽`;
+}
+
+/** Could this building ever take the item, ignoring how full it is now? */
+const takesKind = (b: Building, item: Item) => b.kind === 'shipper' || (b.kind === 'press' && item === 'salt');
+
+export interface Problem {
+  title: string;
+  text: string;
+  /** Building to mark with E. */
+  mark: number;
+  /** Which link of intake → press → shipper is cut: 0, 1, or null. */
+  link: 0 | 1 | null;
+  item: Item;
+}
+
+/** The first thing stopping the factory, worded as what to do about it. */
+export function diagnose(w: World): Problem | null {
+  const { s } = w;
+  let backlog: Problem | null = null;
+  for (const [id, seg] of w.d.segments) {
+    const f = s.flows[id];
+    if (!f?.blocked || !f.items.length) continue;
+    const item = f.items[0].item;
+    const link = item === 'salt' ? 0 : 1;
+    const buoy = w.d.byId.get(id)!;
+    const target = seg.target?.kind === 'building' ? w.d.byId.get(seg.target.id) : undefined;
+    if (seg.target?.kind === 'buoy') continue; // the next buoy is the one that is stuck
+    if (target && takesKind(target, item)) {
+      // A busy machine with a queue is a bottleneck, not a stop.
+      if (target.status === 'ok') continue;
+      backlog ??= {
+        title: `${josa(BUILD[target.kind as BuildKind].name, '이', '가')} 가득 찼어요`,
+        text: `${josa(ITEM_NAME[item], '이', '가')} 앞에서 기다리고 있어요. 다음 공정이 멈췄는지 확인하세요.`,
+        mark: target.id, link, item,
+      };
+      continue;
+    }
+    // Wrong way: try the other three directions for one that reaches a machine taking this item.
+    const where = placeName(w, buoy.x, buoy.y);
+    const order = [((seg.dir + 2) % 4) as Dir, ((seg.dir + 1) % 4) as Dir, ((seg.dir + 3) % 4) as Dir];
+    // Prefer a turn that reaches a machine directly, then one that hands over to another buoy.
+    const reach = (d: Dir) => {
+      const alt = traceSegment(w, buoy.x, buoy.y, d, buoy.id);
+      const t = alt.target ? w.d.byId.get(alt.target.id) : undefined;
+      return !t ? 0 : t.kind === 'buoy' ? 1 : takesKind(t, item) ? 2 : 0;
+    };
+    const ranked = order.map((d) => ({ d, r: reach(d) })).filter((o) => o.r > 0).sort((a, b) => b.r - a.r);
+    for (const { d } of ranked) {
+      return {
+        title: d === (seg.dir + 2) % 4 ? '부표가 반대 방향을 향하고 있어요' : '부표 방향이 어긋났어요',
+        text: `${where} 부표를 ${DIR_NAME[d]}쪽으로 돌리세요. 연결이 복구되면 저장된 ${josa(ITEM_NAME[item], '이', '가')} 이동합니다.`,
+        mark: id, link, item,
+      };
+    }
+    return {
+      title: '물길 끝에 받을 곳이 없어요',
+      text: `${where} 부표가 보낸 ${josa(ITEM_NAME[item], '이', '가')} 멈췄어요. 방향을 바꾸거나 끝에 설비를 놓으세요.`,
+      mark: id, link, item,
+    };
+  }
+  if (backlog) return backlog;
+  for (const b of s.buildings) {
+    if (b.status !== 'full') continue;
+    const item: Item = b.kind === 'intake' ? 'salt' : 'brick';
+    return {
+      title: '내보낼 부표가 없어요',
+      text: `${BUILD[b.kind as BuildKind].name} 옆 물길에 방향 부표를 놓아 ${josa(ITEM_NAME[item], '을', '를')} 보내세요.`,
+      mark: b.id, link: b.kind === 'intake' ? 0 : 1, item,
+    };
+  }
+  if (s.power.ratio < 1) {
+    const wheel = s.buildings.find((b) => b.kind === 'wheel') ?? s.buildings.find((b) => b.kind === 'press');
+    return {
+      title: '전력이 부족해요',
+      text: `설비가 ${s.power.demand}kW를 쓰는데 물레는 ${s.power.supply}kW를 만들어요. 물레를 더 놓으세요.`,
+      mark: wheel?.id ?? 0, link: null, item: 'salt',
+    };
+  }
+  return null;
 }

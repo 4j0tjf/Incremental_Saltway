@@ -4,7 +4,7 @@ import { T, type Building, type Decor, type Dir, type Player, type World } from 
 import { idx, isWaterType, traceSegment, type InteractTarget } from '../sim/world';
 import { lookAt } from './look';
 import {
-  decorRect, drawArrow, drawBuilding, drawChevron, drawDecor, drawDock, drawItem, drawPlayer, drawTile, playerRect, PLAYER_COLORS, RISE, TILE, type Icons,
+  decorRect, drawArrow, drawBuilding, drawChevron, drawCrystal, drawDecor, drawDock, drawItem, drawPlayer, drawTile, playerRect, PLAYER_COLORS, RISE, TILE, type Icons,
 } from './sprites';
 
 export const VIEW_W = 1536;
@@ -20,6 +20,9 @@ export interface BuildCursor {
 
 export interface ViewState {
   building: boolean;
+  chart: boolean;
+  /** Hints on the map (target corners, prompts) only while walking around. */
+  play: boolean;
   cursor: BuildCursor | null;
   mark: { id: number; until: number } | null;
   interact: InteractTarget;
@@ -31,12 +34,26 @@ type Obj =
   | { k: 'd'; base: number; x: number; o: Decor }
   | { k: 'p'; base: number; x: number; p: Player; px: number; py: number };
 
+interface Bit {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  color: string;
+  size: number;
+}
+
 const intersects = (a: number[], b: number[]) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   camX = 0;
   camY = 0;
+  private bits: Bit[] = [];
+  private pops: { x: number; y: number; text: string; life: number }[] = [];
+  private lastTime = 0;
 
   constructor(canvas: HTMLCanvasElement, private icons: Icons) {
     canvas.width = VIEW_W;
@@ -63,13 +80,24 @@ export class Renderer {
     const y0 = Math.max(0, Math.floor(this.camY / TILE));
     const y1 = Math.min(s.h - 1, Math.ceil((this.camY + VIEW_H) / TILE) + 1);
 
-    // 1. Ground layer, north to south so raised salt overlaps the row behind it.
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) drawTileAt(ctx, w, x, y, time);
+    // 1. Ground layer, north to south so raised salt overlaps the row behind it; crystals after it.
+    const crystals: number[] = [];
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const l = lookAt(s, x, y);
+        drawTile(ctx, l, x * TILE, y * TILE, time);
+        if (l.crystal) crystals.push(x, y);
+      }
+    }
+    for (let i = 0; i < crystals.length; i += 2) drawCrystal(ctx, crystals[i] * TILE, crystals[i + 1] * TILE);
 
     // 2. Flat things: the dock, and in build mode every building lowered to the ground.
     for (const b of s.buildings) {
-      if (b.kind === 'dock') drawDock(ctx, b.x * TILE, b.y * TILE, b.w, b.h);
-      else if (view.building) drawBuilding(ctx, b, b.x * TILE, b.y * TILE, this.icons, time, true);
+      if (b.kind === 'dock') {
+        drawDock(ctx, b.x * TILE, b.y * TILE, b.w, b.h);
+        // The place name gives way to the E prompt when the player is at the dock.
+        if (view.interact?.b.id !== b.id) tag(ctx, (b.x + b.w / 2) * TILE, b.y * TILE - 16, '하역 부두', this.icons.box);
+      } else if (view.building) drawBuilding(ctx, b, b.x * TILE, b.y * TILE, this.icons, time, true);
     }
 
     // 3. Cargo on the canals.
@@ -109,11 +137,129 @@ export class Renderer {
 
     // 5. Overlays.
     if (view.cursor) this.drawBuildPreview(w, view.cursor, x0, x1, y0, y1);
-    else {
+    else if (view.play) {
       this.drawTarget(w);
       if (view.interact) this.drawPrompt(view.interact);
     }
     if (view.mark && view.mark.until > time) this.drawMark(w, view.mark.id, time);
+    this.drawBits(time);
+    if (view.chart) this.drawChart(w, pos[0]);
+  }
+
+  /** Salt chips on a hit, more on a break, and a splash when the sea pours in (board 08). */
+  burst(w: World, k: number, kind: 'hit' | 'break' | 'water') {
+    const cx = (k % w.s.w) * TILE + 16;
+    const cy = Math.floor(k / w.s.w) * TILE + 10;
+    const n = kind === 'hit' ? 4 : kind === 'break' ? 9 : 16;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+      const sp = kind === 'water' ? 60 + Math.random() * 90 : 40 + Math.random() * 60;
+      const water = kind === 'water';
+      this.bits.push({
+        x: cx + (Math.random() - 0.5) * 18, y: cy + (water ? 10 : 0), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 0, max: water ? 0.7 : 0.45,
+        color: water ? (i % 3 ? '#76f3df' : '#ffffff') : i % 2 ? '#ffffff' : '#f0d2c4',
+        size: water ? 3 : 2 + (i % 2),
+      });
+    }
+  }
+
+  /** A green chip that floats up from a broken tile: "소금 +1" (channel.gif). */
+  pop(w: World, k: number, text: string) {
+    this.pops.push({ x: (k % w.s.w) * TILE + 16, y: Math.floor(k / w.s.w) * TILE - 4, text, life: 0 });
+    if (this.pops.length > 6) this.pops.shift();
+  }
+
+  private drawBits(time: number) {
+    const dt = Math.min(0.05, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
+    const { ctx } = this;
+    this.pops = this.pops.filter((p) => (p.life += dt) < 0.9);
+    for (const p of this.pops) {
+      ctx.globalAlpha = Math.min(1, (0.9 - p.life) / 0.3);
+      chip(ctx, p.x + 24, p.y - p.life * 30, p.text, this.icons.salt);
+    }
+    ctx.globalAlpha = 1;
+    this.bits = this.bits.filter((b) => (b.life += dt) < b.max);
+    for (const b of this.bits) {
+      b.vy += 420 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      ctx.globalAlpha = 1 - b.life / b.max;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(Math.round(b.x), Math.round(b.y), b.size, b.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Tab: the whole district on one sheet of paper, in screen space. */
+  private drawChart(w: World, me: { x: number; y: number }) {
+    const { ctx } = this;
+    const { s } = w;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = 'rgba(13,40,46,0.55)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const z = Math.floor(Math.min(1180 / s.w, 600 / s.h));
+    const mw = s.w * z;
+    const mh = s.h * z;
+    const ox = Math.round((VIEW_W - mw) / 2);
+    const oy = Math.round((VIEW_H - mh) / 2) + 18;
+    ctx.fillStyle = '#FFE4A6';
+    ctx.fillRect(ox - 24, oy - 70, mw + 48, mh + 94);
+    ctx.strokeStyle = '#482418';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(ox - 22, oy - 68, mw + 44, mh + 90);
+    const chart = this.icons.chart;
+    if (chart?.complete) ctx.drawImage(chart, ox - 4, oy - 58, 30, 30);
+    ctx.fillStyle = '#482418';
+    ctx.font = 'bold 22px Galmuri11, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('흰부두 해도', ox + 34, oy - 43);
+    let salt = 0;
+    for (let k = 0; k < s.tile.length; k++) if (s.tile[k] === T.Salt) salt++;
+    ctx.font = '14px Galmuri11, sans-serif';
+    const info = `남은 소금층 ${salt.toLocaleString('ko-KR')}칸 · 걷어 낸 칸 ${s.stats.removed.toLocaleString('ko-KR')}`;
+    ctx.fillText(info, ox + mw - ctx.measureText(info).width, oy - 43);
+    const COLORS: Record<number, string> = { [T.Sea]: '#0b6f99', [T.Canal]: '#00afa9', [T.Flat]: '#dfc1b3', [T.Spring]: '#7fdde4' };
+    const SALT = ['#fdf2ec', '#f4e2d8', '#e8cfc2'];
+    for (let y = 0; y < s.h; y++) {
+      for (let x = 0; x < s.w; x++) {
+        const k = y * s.w + x;
+        const t = s.tile[k];
+        ctx.fillStyle = t === T.Salt ? SALT[Math.min(2, s.hard[k] - 1)] : t === T.Ground ? (y <= 5 ? '#86c25a' : '#f3ca63') : COLORS[t];
+        ctx.fillRect(ox + x * z, oy + y * z, z, z);
+        if (t === T.Salt && s.crack[k]) {
+          ctx.fillStyle = '#5f9fd6';
+          ctx.fillRect(ox + x * z + z / 2 - 1, oy + y * z + z / 2 - 1, 3, 3);
+        }
+      }
+    }
+    for (const b of s.buildings) {
+      const bx = ox + b.x * z;
+      const by = oy + b.y * z;
+      if (b.kind === 'buoy') {
+        drawMiniArrow(ctx, bx + z / 2, by + z / 2, b.dir, z);
+        continue;
+      }
+      ctx.fillStyle = b.kind === 'dock' ? '#b9733a' : b.status === 'ok' ? '#22634B' : b.status === 'full' || b.status === 'blocked' || b.status === 'power' ? '#A64018' : '#7a5232';
+      ctx.fillRect(bx, by, b.w * z, b.h * z);
+      ctx.strokeStyle = '#482418';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx + 1, by + 1, b.w * z - 2, b.h * z - 2);
+      const icon = this.icons[b.kind === 'dock' ? 'anchor' : ({ intake: 'pump', wheel: 'gear', press: 'press', shipper: 'dock' } as Record<string, string>)[b.kind]];
+      const sz = Math.min(b.w, b.h) * z - 6;
+      if (icon?.complete) ctx.drawImage(icon, bx + (b.w * z - sz) / 2, by + (b.h * z - sz) / 2, sz, sz);
+    }
+    const px = ox + me.x * z;
+    const py = oy + me.y * z;
+    ctx.fillStyle = PLAYER_COLORS[0];
+    ctx.strokeStyle = '#482418';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(px, py, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    tag(ctx, px, py - 12, '나');
   }
 
   private drawPlayerObj(w: World, o: Extract<Obj, { k: 'p' }>, time: number, me: boolean) {
@@ -123,7 +269,8 @@ export class Renderer {
     const k = idx(s, tx, ty);
     const onDock = w.d.occ[k] && w.d.byId.get(w.d.occ[k])?.kind === 'dock';
     const onWater = isWaterType(s.tile[k]) && !onDock;
-    drawPlayer(this.ctx, Math.round(o.px), Math.round(o.py), o.p.face, onWater, !!(o.p.moveX || o.p.moveY), o.p.hitTile >= 0, time, me, PLAYER_COLORS[(o.p.id - 1) % 4]);
+    const slot = (o.p.id - 1) % 4;
+    drawPlayer(this.ctx, Math.round(o.px), Math.round(o.py), o.p.face, onWater, !!(o.p.moveX || o.p.moveY), o.p.hitTile >= 0, time, me, PLAYER_COLORS[slot], slot);
   }
 
   private drawFlows(w: World, alpha: number) {
@@ -178,6 +325,10 @@ export class Renderer {
       ctx.fillRect(x + 2, y - 8, TILE - 4, 6);
       ctx.fillStyle = '#FFB647';
       ctx.fillRect(x + 3, y - 7, (TILE - 6) * Math.min(1, done / hard), 4);
+    } else if (p.hitTile < 0 && s.stats.removed < 30) {
+      // First minutes only: say how scraping works next to the marked tile (board 02).
+      // Up and to the right of the marked tile, clear of the character (board 02).
+      label(ctx, x + TILE + 66, y + 2, 'F', '길게 눌러 긁기');
     }
   }
 
@@ -224,12 +375,14 @@ export class Renderer {
         drawCross(ctx, (last % s.w) * TILE + 16 + ax * 12, Math.floor(last / s.w) * TILE + 16 + ay * 12);
       }
     }
-    ctx.fillStyle = c.ok ? 'rgba(34,99,75,0.55)' : 'rgba(166,64,24,0.55)';
+    ctx.fillStyle = c.ok ? 'rgba(34,99,75,0.4)' : 'rgba(166,64,24,0.45)';
     ctx.fillRect(c.x * TILE, c.y * TILE, def.w * TILE, def.h * TILE);
-    ctx.strokeStyle = '#FFB647';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(c.x * TILE + 1.5, c.y * TILE + 1.5, def.w * TILE - 3, def.h * TILE - 3);
-    if (c.kind === 'buoy') drawArrow(ctx, c.x * TILE, c.y * TILE, c.dir, '#ffffff');
+    // Board 10: the footprint gets heavy corner brackets, green where it fits and red where it does not.
+    corners(ctx, c.x * TILE, c.y * TILE, def.w * TILE, def.h * TILE, c.ok ? '#22634B' : '#A64018', 10);
+    if (c.kind === 'buoy') {
+      drawArrow(ctx, c.x * TILE, c.y * TILE, c.dir, '#ffffff');
+      label(ctx, c.x * TILE + 16, c.y * TILE - 14, 'R', '방향 전환');
+    }
     // An existing building under the cursor can be removed with X.
     const under = w.d.occ[idx(s, c.x, c.y)];
     const ub = under ? w.d.byId.get(under) : undefined;
@@ -279,8 +432,66 @@ export class Renderer {
   }
 }
 
-function drawTileAt(ctx: CanvasRenderingContext2D, w: World, x: number, y: number, time: number) {
-  drawTile(ctx, lookAt(w.s, x, y), x * TILE, y * TILE, time);
+function corners(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string, len: number) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 5;
+  for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + dx * 2, cy + dy * (len + 2));
+    ctx.lineTo(cx + dx * 2, cy + dy * 2);
+    ctx.lineTo(cx + dx * (len + 2), cy + dy * 2);
+    ctx.stroke();
+  }
+}
+
+function drawMiniArrow(ctx: CanvasRenderingContext2D, cx: number, cy: number, dir: Dir, z: number) {
+  const [ax, ay] = [[0, -1], [1, 0], [0, 1], [-1, 0]][dir];
+  const r = z / 2 - 1;
+  ctx.fillStyle = '#FFB647';
+  ctx.strokeStyle = '#482418';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx + ax * r, cy + ay * r);
+  ctx.lineTo(cx - ax * r + ay * r * 0.8, cy - ay * r + ax * r * 0.8);
+  ctx.lineTo(cx - ax * r - ay * r * 0.8, cy - ay * r - ax * r * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function chip(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: string, icon?: HTMLImageElement) {
+  ctx.font = 'bold 14px Galmuri11, sans-serif';
+  const w = Math.ceil(ctx.measureText(text).width) + 36;
+  const h = 26;
+  const x = Math.round(cx - w / 2);
+  const y = Math.round(bottom - h);
+  ctx.fillStyle = '#482418';
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = '#22634B';
+  ctx.fillRect(x, y, w, h);
+  if (icon?.complete) ctx.drawImage(icon, x + 5, y + 4, 18, 18);
+  ctx.fillStyle = '#FFE4A6';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 27, y + 13.5);
+}
+
+/** A small paper tag with optional icon, for place names such as the dock (board 02). */
+export function tag(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: string, icon?: HTMLImageElement) {
+  ctx.font = '13px Galmuri11, sans-serif';
+  const pad = icon ? 30 : 10;
+  const w = Math.ceil(ctx.measureText(text).width) + pad + 10;
+  const h = 24;
+  const x = Math.round(cx - w / 2);
+  const y = Math.round(bottom - h);
+  ctx.fillStyle = '#482418';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#b07a43';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+  if (icon?.complete) ctx.drawImage(icon, x + 7, y + 4, 16, 16);
+  ctx.fillStyle = '#FFE4A6';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + pad, y + 12.5);
 }
 
 function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number) {

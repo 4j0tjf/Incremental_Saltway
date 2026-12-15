@@ -1,4 +1,5 @@
-// Placeholder 3/4 art (principle 5): flat shapes only, to be replaced by the final tileset.
+// 3/4 art. Canals, machines, the pier, salt crystals and characters use the pixel sheets in
+// design/art (copied to public/art); the rest is still drawn with flat shapes (principle 5).
 // Every object is drawn from its ground footprint plus a rise in pixels (principle 1).
 import type { Item } from '../sim/data';
 import { T, type Building, type Decor, type Dir } from '../sim/types';
@@ -8,21 +9,41 @@ export const TILE = 32;
 type Ctx = CanvasRenderingContext2D;
 export type Icons = Record<string, HTMLImageElement>;
 
-/** How far each kind rises above its footprint, in pixels. */
+/** How far each kind rises above its footprint, in pixels. Machine sheets are 64 × 96: a 64 × 64 base and 32 above. */
 export const RISE: Record<string, number> = {
-  dock: 0, intake: 30, wheel: 26, press: 34, shipper: 30, buoy: 16, house: 46, tree: 44, crate: 14,
+  dock: 0, intake: 32, wheel: 32, press: 32, shipper: 32, buoy: 16, house: 46, tree: 44, crate: 14,
 };
+
+/** Pixel sheets, rasterised once on load. Drawing falls back to flat shapes until they arrive. */
+export const art: Record<string, HTMLCanvasElement> = {};
+export const ART_NAMES = ['canals', 'walk-1', 'walk-2', 'walk-3', 'walk-4', 'unit-pump', 'unit-wheel', 'unit-press', 'unit-dock', 'platform', 'bridge', 'crystals'];
+
+export function loadArt(base: string) {
+  for (const n of ART_NAMES) {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d')!.drawImage(img, 0, 0);
+      art[n] = c;
+    };
+    img.src = `${base}${n}.svg`;
+  }
+}
 
 const C = {
   ink: '#482418',
-  sea: '#1b7f8c', seaHi: '#2c97a3',
-  canal: '#33b3a8', canalHi: '#62d1c5', canalEdge: '#1e8a82',
-  sand: ['#e3c27c', '#dfbd76', '#e6c681', '#dbb872'],
+  sea: '#0b6f99', seaHi: '#2a8db5',
+  canal: '#00afa9', canalHi: '#76f3df', canalEdge: '#02868a',
+  sand: ['#f6cd67', '#f4cb64', '#f7cf6a', '#f2c962'],
   grass: ['#86c25a', '#80bb54', '#8cc760', '#7ab550'],
-  flat: '#c8ae7f', flatDark: '#b39869',
-  saltTop: ['#f6f2e8', '#f1ebdf', '#e6decd'],
-  saltFront: ['#d6ccb6', '#cfc4ad', '#c2b69d'],
-  bank: { ground: '#b98a52', grass: '#6e9e43', salt: '#d8d0bd', flat: '#a58a5f' } as Record<string, string>,
+  flat: '#ecd6ca', flatDark: '#dfc1b3',
+  // Salt crust from the boards: pink-white, a shade darker per hardness step.
+  saltTop: ['#fdf2ec', '#faede6', '#f5e5dc'],
+  saltFront: ['#efd8cd', '#ead1c5', '#e3c7ba'],
+  saltLine: '#f1ddd3',
+  bank: { ground: '#d9a94e', grass: '#6e9e43', salt: '#ffd5bd', flat: '#e2c6b8' } as Record<string, string>,
   crack: '#5f9fd6',
 };
 
@@ -33,19 +54,33 @@ const rect = (ctx: Ctx, x: number, y: number, w: number, h: number, fill: string
 
 export function drawTile(ctx: Ctx, l: TileLook, px: number, py: number, time: number) {
   switch (l.type) {
-    case T.Sea:
-    case T.Canal: {
-      const sea = l.type === T.Sea;
-      rect(ctx, px, py, TILE, TILE, sea ? C.sea : C.canal);
+    case T.Sea: {
+      rect(ctx, px, py, TILE, TILE, C.sea);
       const wave = Math.floor((time * 2 + px * 0.05 + py * 0.03) % 4);
-      if (wave < 2) rect(ctx, px + 6 + wave * 8, py + 12 + l.variant * 3, 8, 2, sea ? C.seaHi : C.canalHi);
+      if (wave < 2) rect(ctx, px + 6 + wave * 8, py + 12 + l.variant * 3, 8, 2, C.seaHi);
       // The inner wall of the north bank shows because the camera looks from the south (3/4 view).
       if (l.northBank) {
         rect(ctx, px, py, TILE, 7, C.bank[l.northBank]);
         rect(ctx, px, py + 7, TILE, 2, 'rgba(0,0,0,0.18)');
       }
-      if (l.westEdge) rect(ctx, px, py, 2, TILE, C.canalEdge);
-      if (l.eastEdge) rect(ctx, px + TILE - 2, py, 2, TILE, C.canalEdge);
+      break;
+    }
+    case T.Canal: {
+      const sheet = art.canals;
+      if (sheet) {
+        // One of 16 tiles by the sides that meet land (design/art/canals.svg: N=1 E=2 S=4 W=8).
+        ctx.drawImage(sheet, (l.closed % 4) * TILE, Math.floor(l.closed / 4) * TILE, TILE, TILE, px, py, TILE, TILE);
+        // The sheet's north wall is salt; recolour it when another kind of bank stands there.
+        if (l.northBank && l.northBank !== 'salt') {
+          rect(ctx, px, py, TILE, 6, C.bank[l.northBank]);
+          rect(ctx, px, py + 6, TILE, 2, 'rgba(0,0,0,0.25)');
+        }
+      } else {
+        rect(ctx, px, py, TILE, TILE, C.canal);
+        if (l.northBank) rect(ctx, px, py, TILE, 8, C.bank[l.northBank]);
+      }
+      const glint = Math.floor((time * 1.5 + px * 0.07 + py * 0.05) % 6);
+      if (glint < 2) rect(ctx, px + 8 + glint * 8 + l.variant * 2, py + 14 + l.variant * 3, 6, 2, C.canalHi);
       break;
     }
     case T.Ground:
@@ -66,46 +101,76 @@ export function drawTile(ctx: Ctx, l: TileLook, px: number, py: number, time: nu
       break;
     }
     case T.Flat: {
+      // Scraped but dry: one step lower than the crust, so the salt to the north shows its inner wall.
       rect(ctx, px, py, TILE, TILE, C.flat);
-      rect(ctx, px + 5 + l.variant * 4, py + 9, 6, 2, C.flatDark);
+      rect(ctx, px + 5 + l.variant * 4, py + 12, 6, 2, C.flatDark);
       rect(ctx, px + 18, py + 22 - l.variant, 7, 2, C.flatDark);
+      if (l.northBank === 'salt') {
+        rect(ctx, px, py, TILE, 6, C.bank.salt);
+        rect(ctx, px, py + 6, TILE, 2, 'rgba(120,60,40,0.25)');
+      }
       break;
     }
     case T.Salt: {
       // Raised crust: top face lifted 6 px, south face visible where nothing salt stands in front.
       const h = Math.max(0, Math.min(2, l.hardness - 1));
       rect(ctx, px, py - 6, TILE, TILE, C.saltTop[h]);
-      if (l.topEdge) rect(ctx, px, py - 6, TILE, 2, '#ffffff');
+      if (l.topEdge) rect(ctx, px, py - 6, TILE, 2, '#fff8f4');
       if (l.frontFace) {
         rect(ctx, px, py + 26, TILE, 6, C.saltFront[h]);
-        rect(ctx, px, py + 31, TILE, 1, 'rgba(0,0,0,0.15)');
+        rect(ctx, px, py + 31, TILE, 1, 'rgba(120,60,40,0.18)');
       }
-      if (l.variant === 2) rect(ctx, px + 20, py + 4, 4, 3, '#ffffff');
-      if (h >= 1) rect(ctx, px + 7 + l.variant * 5, py + 15, 3, 2, '#ddd4c2');
+      // Faint polygon cracks of a dried salt pan, from one texture laid over the whole map.
+      const tex = saltTexture();
+      ctx.drawImage(tex, px % TEX, py % TEX, TILE, TILE, px, py - 6, TILE, TILE);
       if (h === 2) {
-        rect(ctx, px + 6, py + 4, 6, 4, '#c9bfa9');
-        rect(ctx, px + 6, py + 4, 6, 1, '#b5aa92');
-        rect(ctx, px + 19, py + 13, 5, 4, '#c9bfa9');
-        rect(ctx, px + 19, py + 13, 5, 1, '#b5aa92');
+        rect(ctx, px + 20, py + 16, 6, 3, '#ead6cc');
+        rect(ctx, px + 20, py + 16, 6, 1, '#dcc2b6');
       }
       if (l.crack) {
-        ctx.strokeStyle = C.crack;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(px + 2, py + 12);
-        ctx.lineTo(px + 11, py + 7);
-        ctx.lineTo(px + 19, py + 14);
-        ctx.lineTo(px + 30, py + 8);
-        ctx.stroke();
+        // The blue crack runs from the tile centre to each neighbour it continues into.
+        const cx = px + 16 + ((l.variant & 1) ? 2 : -2);
+        const cy = py + 10 + ((l.variant & 2) ? 2 : -2);
+        const ends = [[px + 16, py - 6], [px + 32, py + 10], [px + 16, py + 26], [px, py + 10]];
+        const links = l.crackLinks || 0b1010;
+        for (const [color, width] of [['#cfe3f2', 5], [C.crack, 2]] as const) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ends.forEach(([ex, ey], i) => {
+            if (!(links & (1 << i))) return;
+            ctx.moveTo(cx, cy);
+            ctx.lineTo((cx + ex) / 2 + (i % 2 ? 0 : 3), (cy + ey) / 2 + (i % 2 ? 3 : 0));
+            ctx.lineTo(ex, ey);
+          });
+          ctx.stroke();
+        }
       }
       if (l.damage > 0) {
-        ctx.strokeStyle = '#8c7f66';
+        // Board 08: brown cracks spread from the centre with each hit.
+        ctx.strokeStyle = '#a8664c';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(px + 16, py + 2);
-        ctx.lineTo(px + 12, py + 12);
-        ctx.lineTo(px + 18, py + 18);
-        if (l.damage > 0.5) ctx.lineTo(px + 10, py + 24);
+        ctx.moveTo(px + 16, py + 10);
+        ctx.lineTo(px + 10, py + 2);
+        ctx.moveTo(px + 16, py + 10);
+        ctx.lineTo(px + 25, py + 6);
+        ctx.moveTo(px + 16, py + 10);
+        ctx.lineTo(px + 15, py + 20);
+        if (l.damage > 0.4) {
+          ctx.moveTo(px + 15, py + 20);
+          ctx.lineTo(px + 6, py + 24);
+          ctx.moveTo(px + 15, py + 20);
+          ctx.lineTo(px + 26, py + 23);
+          ctx.moveTo(px + 10, py + 2);
+          ctx.lineTo(px + 3, py + 8);
+        }
+        if (l.damage > 0.7) {
+          ctx.moveTo(px + 25, py + 6);
+          ctx.lineTo(px + 30, py + 14);
+          ctx.moveTo(px + 6, py + 24);
+          ctx.lineTo(px + 2, py + 18);
+        }
         ctx.stroke();
       }
       break;
@@ -113,49 +178,91 @@ export function drawTile(ctx: Ctx, l: TileLook, px: number, py: number, time: nu
   }
 }
 
-const LOOK: Record<string, { roof: string; front: string; icon: string }> = {
-  intake: { roof: '#4f7fc0', front: '#345a8c', icon: 'pump' },
-  wheel: { roof: '#8b5e34', front: '#6b4423', icon: 'gear' },
-  press: { roof: '#9aa5b1', front: '#66737f', icon: 'press' },
-  shipper: { roof: '#b07a43', front: '#7a5230', icon: 'dock' },
-};
+const TEX = 256;
+let saltTex: HTMLCanvasElement | null = null;
 
-/** A building box: roof over the footprint lifted by rise, front face below it. flat=true for build mode. */
-export function drawBuilding(ctx: Ctx, b: Building, fx: number, fy: number, icons: Icons, time: number, flat: boolean) {
-  const fw = b.w * TILE;
-  const fh = b.h * TILE;
-  if (b.kind === 'buoy') return drawBuoy(ctx, fx, fy, b.dir, flat);
-  const look = LOOK[b.kind];
-  if (!look) return;
-  const rise = flat ? 0 : RISE[b.kind];
-  if (rise) {
-    rect(ctx, fx, fy + fh - rise, fw, rise, look.front);
-    rect(ctx, fx + fw / 2 - 6, fy + fh - 16, 12, 16, 'rgba(0,0,0,0.3)');
-    if (b.kind === 'press') rect(ctx, fx, fy + fh - rise + 6, fw, 4, '#e08a3c');
-    if (b.kind === 'wheel') {
-      const cx = fx + fw - 10;
-      const cy = fy + fh - rise / 2;
-      ctx.strokeStyle = '#3b2412';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 11, 0, Math.PI * 2);
-      ctx.stroke();
-      for (let i = 0; i < 4; i++) {
-        const a = time * 2 + (i * Math.PI) / 4;
-        ctx.beginPath();
-        ctx.moveTo(cx - Math.cos(a) * 11, cy - Math.sin(a) * 11);
-        ctx.lineTo(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11);
-        ctx.stroke();
-      }
+/** A tileable 256 px texture of salt-pan cracks: a jittered lattice drawn in 2 px steps to match the 2× pixel art. */
+function saltTexture(): HTMLCanvasElement {
+  if (saltTex) return saltTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = TEX;
+  const g = c.getContext('2d')!;
+  const N = 4;
+  const cell = TEX / N;
+  const jit = (i: number, j: number, a: number) => {
+    const h = Math.sin((((i % N) + N) % N) * 12.9898 + (((j % N) + N) % N) * 78.233 + a * 37.719) * 43758.5453;
+    return (h - Math.floor(h) - 0.5) * cell * 0.55;
+  };
+  const pt = (i: number, j: number): [number, number] => [i * cell + jit(i, j, 0), j * cell + jit(i, j, 1)];
+  const line = (a: [number, number], b: [number, number]) => {
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2);
+    for (let t = 0; t <= n; t++) {
+      const x = a[0] + ((b[0] - a[0]) * t) / n;
+      const y = a[1] + ((b[1] - a[1]) * t) / n;
+      // Draw each step at every wrap so the texture tiles without seams.
+      for (const ox of [0, -TEX, TEX]) for (const oy of [0, -TEX, TEX]) g.fillRect(Math.round((x + ox) / 2) * 2, Math.round((y + oy) / 2) * 2, 2, 2);
+    }
+  };
+  g.fillStyle = C.saltLine;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      line(pt(i, j), pt(i + 1, j));
+      line(pt(i, j), pt(i, j + 1));
+      // A shorter split inside some cells, as dried crust breaks unevenly.
+      if ((i + j) % 2) line(pt(i, j), [(pt(i, j)[0] + pt(i + 1, j + 1)[0]) / 2, (pt(i, j)[1] + pt(i + 1, j + 1)[1]) / 2]);
     }
   }
-  rect(ctx, fx, fy - rise, fw, fh, look.roof);
-  rect(ctx, fx + 3, fy - rise + 3, fw - 6, 3, 'rgba(255,255,255,0.25)');
-  ctx.strokeStyle = C.ink;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(fx + 1, fy - rise + 1, fw - 2, fh + rise - 2);
-  const img = icons[look.icon];
-  if (img?.complete) ctx.drawImage(img, fx + fw / 2 - 16, fy - rise + fh / 2 - 16, 32, 32);
+  saltTex = c;
+  return c;
+}
+
+/** A crystal cluster on hard crust, drawn after the ground so the next row's lifted top cannot cover it. */
+export function drawCrystal(ctx: Ctx, px: number, py: number) {
+  const c = art.crystals;
+  if (c) ctx.drawImage(c, px - 2, py - 18);
+}
+
+const SHEET: Record<string, string> = { intake: 'unit-pump', wheel: 'unit-wheel', press: 'unit-press', shipper: 'unit-dock' };
+const ICON: Record<string, string> = { intake: 'pump', wheel: 'gear', press: 'press', shipper: 'dock' };
+const FALLBACK: Record<string, string> = { intake: '#4f7fc0', wheel: '#8b5e34', press: '#9aa5b1', shipper: '#b07a43' };
+
+/** A machine on its wooden platform. flat=true in build mode: only the 2 × 2 base and an icon remain (board 10). */
+export function drawBuilding(ctx: Ctx, b: Building, fx: number, fy: number, icons: Icons, time: number, flat: boolean) {
+  if (b.kind === 'buoy') return drawBuoy(ctx, fx, fy, b.dir, flat);
+  const sheet = art[SHEET[b.kind]];
+  if (!SHEET[b.kind]) return;
+  const fw = b.w * TILE;
+  const fh = b.h * TILE;
+  const base = art.platform;
+  if (base) ctx.drawImage(base, fx, fy, fw, fh);
+  else rect(ctx, fx, fy, fw, fh, '#b9733a');
+  if (flat) {
+    const img = icons[ICON[b.kind]];
+    if (img?.complete) ctx.drawImage(img, fx + fw / 2 - 16, fy + fh / 2 - 16, 32, 32);
+    return;
+  }
+  ctx.fillStyle = 'rgba(60,20,10,0.25)';
+  ctx.fillRect(fx + 4, fy + fh - 6, fw - 8, 6);
+  if (sheet) {
+    // Working machines shake by a pixel; the wheel turns over by alternating a 1 px shift.
+    const jig = b.busy && b.kind === 'press' ? Math.round(Math.sin(time * 20)) : 0;
+    ctx.drawImage(sheet, fx, fy + fh - sheet.height + jig);
+  } else {
+    rect(ctx, fx, fy - RISE[b.kind], fw, fh, FALLBACK[b.kind]);
+  }
+  if (b.status === 'full' || b.status === 'blocked' || b.status === 'power') {
+    const cx = fx + fw - 8;
+    const cy = fy - RISE[b.kind] + 6;
+    ctx.fillStyle = '#A64018';
+    ctx.strokeStyle = '#482418';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    rect(ctx, cx - 1, cy - 5, 3, 6, '#FFE4A6');
+    rect(ctx, cx - 1, cy + 3, 3, 2, '#FFE4A6');
+  }
 }
 
 function drawBuoy(ctx: Ctx, fx: number, fy: number, dir: Dir, flat: boolean) {
@@ -244,12 +351,15 @@ export function drawItem(ctx: Ctx, item: Item, cx: number, cy: number) {
   }
 }
 
+/** The pier at the dock: the board's wooden bridge, 64 × 120, centred on the 2 × 3 footprint. */
 export function drawDock(ctx: Ctx, fx: number, fy: number, w: number, h: number) {
+  const pier = art.bridge;
+  if (pier) {
+    ctx.drawImage(pier, fx + (w * TILE - pier.width) / 2, fy + (h * TILE - pier.height) / 2);
+    return;
+  }
   rect(ctx, fx - 4, fy, w * TILE + 4, h * TILE, '#a6763f');
   for (let i = 0; i < h * 4; i++) rect(ctx, fx - 4, fy + i * 8 + 7, w * TILE + 4, 1, '#7d5429');
-  for (const [px, py] of [[fx - 4, fy], [fx - 4, fy + h * TILE - 6], [fx + w * TILE - 6, fy], [fx + w * TILE - 6, fy + h * TILE - 6]]) {
-    rect(ctx, px, py, 6, 6, '#5e3c1c');
-  }
 }
 
 export function decorRect(o: Decor, fx: number, fy: number): [number, number, number, number] {
@@ -308,10 +418,12 @@ export function playerRect(px: number, py: number): [number, number, number, num
   return [px - 18, py - 50, 36, 56];
 }
 
-/** A 32×48 character anchored at its feet, with face and hat (3/4 view). */
-export function drawPlayer(ctx: Ctx, px: number, py: number, face: Dir, onWater: boolean, moving: boolean, scraping: boolean, time: number, me: boolean, hat: string) {
-  const bob = moving ? Math.round(Math.sin(time * 14)) : 0;
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+/** Sheet row for each facing: the walk sheets run front, back, left, right (design/art/walk-*.svg). */
+const ROW: Record<Dir, number> = { 0: 1, 1: 3, 2: 0, 3: 2 };
+
+/** A 32 × 48 character anchored at its feet: 4 directions × 4 walking frames. */
+export function drawPlayer(ctx: Ctx, px: number, py: number, face: Dir, onWater: boolean, moving: boolean, scraping: boolean, time: number, me: boolean, hat: string, slot: number) {
+  ctx.fillStyle = 'rgba(60,20,10,0.25)';
   ctx.beginPath();
   ctx.ellipse(px, py + 2, 11, 4, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -329,49 +441,37 @@ export function drawPlayer(ctx: Ctx, px: number, py: number, face: Dir, onWater:
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  const y = py + bob;
-  // Rake, behind the body when facing north.
-  const swing = scraping ? Math.sin(time * 18) * 4 : 0;
   const [ax, ay] = [[0, -1], [1, 0], [0, 1], [-1, 0]][face];
+  // The rake only comes out while scraping, swinging into the target tile (board 08).
   const rake = () => {
-    const hx = px + ax * 6;
-    const hy = y - 18 + ay * 4;
-    const tx = px + ax * (24 + swing);
-    const ty = y - 8 + ay * (14 + swing);
-    ctx.strokeStyle = '#7a4b2a';
+    if (!scraping) return;
+    const swing = Math.sin(time * 18) * 5;
+    const hx = px + ax * 6 + ay * 6;
+    const hy = py - 20 + ay * 2;
+    const tx = px + ax * (22 + swing);
+    const ty = py - 6 + ay * (12 + swing);
+    ctx.strokeStyle = '#b8743a';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(hx, hy);
     ctx.lineTo(tx, ty);
     ctx.stroke();
-    ctx.strokeStyle = '#8a96a0';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#7d8c99';
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(tx - ay * 7, ty - ax * 7);
-    ctx.lineTo(tx + ay * 7, ty + ax * 7);
+    ctx.moveTo(tx - ay * 7 - ax * 2, ty - ax * 7);
+    ctx.lineTo(tx + ay * 7 + ax * 2, ty + ax * 7);
     ctx.stroke();
   };
   if (face === 0) rake();
-  rect(ctx, px - 7, y - 10, 5, 10, '#3a3a5a');
-  rect(ctx, px + 2, y - 10, 5, 10, '#3a3a5a');
-  rect(ctx, px - 9, y - 27, 18, 18, '#4a78b5');
-  rect(ctx, px - 9, y - 27, 18, 4, '#5d8cc8');
-  rect(ctx, px - 8, y - 40, 16, 14, '#f2c79b');
-  if (face === 2) {
-    rect(ctx, px - 5, y - 33, 3, 3, C.ink);
-    rect(ctx, px + 2, y - 33, 3, 3, C.ink);
-  } else if (face === 1) rect(ctx, px + 3, y - 33, 3, 3, C.ink);
-  else if (face === 3) rect(ctx, px - 6, y - 33, 3, 3, C.ink);
-  else rect(ctx, px - 8, y - 36, 16, 8, '#6b4a2a');
-  // Hat: brim and crown in the player's colour.
-  ctx.fillStyle = hat;
-  ctx.beginPath();
-  ctx.ellipse(px, y - 39, 14, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  rect(ctx, px - 7, y - 48, 14, 9, hat);
-  rect(ctx, px - 7, y - 42, 14, 2, 'rgba(0,0,0,0.25)');
-  ctx.strokeStyle = C.ink;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(px - 7.5, y - 48.5, 15, 10);
+  const sheet = art[`walk-${(slot % 4) + 1}`];
+  if (sheet) {
+    const frame = moving ? Math.floor(time * 8) % 4 : 0;
+    ctx.drawImage(sheet, frame * 32, ROW[face] * 48, 32, 48, px - 16, py - 45, 32, 48);
+  } else {
+    rect(ctx, px - 8, py - 26, 16, 24, '#4a78b5');
+    rect(ctx, px - 8, py - 40, 16, 14, '#f2c79b');
+    rect(ctx, px - 9, py - 46, 18, 8, hat);
+  }
   if (face !== 0) rake();
 }

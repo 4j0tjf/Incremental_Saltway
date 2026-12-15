@@ -42,6 +42,11 @@ export interface Building {
   busy: boolean;
   status: Status;
   paid: number;
+  /** Sim time it was built, for the 60 s utilisation window. */
+  born: number;
+  /** Per second over the last minute (index = second % 60): ticks spent working, items received. */
+  busyHist: number[];
+  recvHist: number[];
 }
 
 export interface FlowItem {
@@ -115,9 +120,9 @@ export interface Derived {
 }
 
 export type GameEvent =
-  | { type: 'hit' }
-  | { type: 'break' }
-  | { type: 'water' }
+  | { type: 'hit'; k: number }
+  | { type: 'break'; k: number; n: number }
+  | { type: 'water'; k: number }
   | { type: 'full' }
   | { type: 'sale'; amount: number; auto: boolean }
   | { type: 'deliver'; count: number }

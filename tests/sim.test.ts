@@ -3,7 +3,8 @@ import { buildCost, upgradeCost, type BuildKind } from '../src/sim/data';
 import { deserialize, serialize } from '../src/sim/save';
 import { step, type Command } from '../src/sim/step';
 import { T, type Dir, type World } from '../src/sim/types';
-import { canPlace, createWorld, idx } from '../src/sim/world';
+import { lookAt } from '../src/render/look';
+import { canPlace, createWorld, diagnose, idx, intakeRate, josa, utilization } from '../src/sim/world';
 
 const run = (w: World, ticks: number, first: Command[] = []) => {
   for (let i = 0; i < ticks; i++) step(w, i === 0 ? first : []);
@@ -167,6 +168,47 @@ describe('first factory line', () => {
   });
 });
 
+describe('factory window (boards 05, 06)', () => {
+  it('reports the last minute of work for each machine', () => {
+    const w = factoryWorld();
+    run(w, 1200);
+    const of = (k: string) => w.s.buildings.find((b) => b.kind === k)!;
+    expect(utilization(w, of('intake'))).toBeGreaterThan(0.9);
+    expect(utilization(w, of('press'))).toBeGreaterThan(0.5);
+    expect(intakeRate(w, of('press'))).toBeGreaterThan(0.3);
+    expect(diagnose(w)).toBeNull();
+  });
+  it('names the buoy to turn and the way to turn it', () => {
+    const w = factoryWorld();
+    step(w, [{ t: 'demolish', pid: 1, x: 16, y: 19 }, { t: 'build', pid: 1, kind: 'buoy', x: 16, y: 19, dir: 1 }]);
+    run(w, 300);
+    const p = diagnose(w)!;
+    expect(p).not.toBeNull();
+    expect(p.title).toBe('부표가 반대 방향을 향하고 있어요');
+    expect(p.text).toContain('서쪽으로 돌리세요');
+    expect(p.link).toBe(0);
+    const buoy = w.d.byId.get(p.mark)!;
+    expect([buoy.kind, buoy.x, buoy.y]).toEqual(['buoy', 16, 19]);
+  });
+  it('picks Korean particles by the final consonant', () => {
+    expect(josa('소금', '이', '가')).toBe('소금이');
+    expect(josa('압축기', '이', '가')).toBe('압축기가');
+    expect(josa('압축기', '으로', '로')).toBe('압축기로');
+    expect(josa('소금벽돌', '을', '를')).toBe('소금벽돌을');
+  });
+});
+
+describe('3/4 tile looks (GDD 24)', () => {
+  it('marks the canal sides that meet land, N=1 E=2 S=4 W=8', () => {
+    const w = factoryWorld();
+    const l = lookAt(w.s, 10, 19);
+    expect(l.type).toBe(T.Canal);
+    expect(l.closed & 2).toBe(0);
+    expect(l.closed & 8).toBe(0);
+    expect(l.closed & 1).toBe(1);
+  });
+});
+
 describe('save', () => {
   it('round-trips and keeps the simulation deterministic', () => {
     const a = factoryWorld();
@@ -180,6 +222,20 @@ describe('save', () => {
     expect(JSON.stringify(b.s)).toBe(JSON.stringify(a.s));
   });
 
+  it('loads a save written before the one-minute history existed', () => {
+    const a = factoryWorld();
+    run(a, 50);
+    const file = JSON.parse(serialize(a, 0));
+    for (const b of file.s.buildings) {
+      delete b.busyHist;
+      delete b.recvHist;
+      delete b.born;
+    }
+    const loaded = deserialize(JSON.stringify(file))!;
+    expect(loaded).not.toBeNull();
+    for (const b of loaded.world.s.buildings) expect(b.busyHist).toHaveLength(60);
+    run(loaded.world, 20);
+  });
   it('rejects broken saves', () => {
     expect(deserialize('{')).toBeNull();
     expect(deserialize(JSON.stringify({ v: 99 }))).toBeNull();
