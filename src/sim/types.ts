@@ -1,0 +1,139 @@
+import type { BuildingKind, BuildKind, Item, UpgradeKey } from './data';
+
+/** Tile types. Positions are always whole tile coordinates (principle 1). */
+export const T = { Sea: 0, Ground: 1, Salt: 2, Canal: 3, Spring: 4, Flat: 5 } as const;
+export type TileType = (typeof T)[keyof typeof T];
+
+/** 0 north, 1 east, 2 south, 3 west. The top of the screen is north. */
+export type Dir = 0 | 1 | 2 | 3;
+export const DX = [0, 1, 0, -1] as const;
+export const DY = [-1, 0, 1, 0] as const;
+
+export type Inv = Record<Item, number>;
+
+export interface Player {
+  id: number;
+  /** Feet position in tiles (tile centres are at .5). Collision uses only a small box here (principle 3). */
+  x: number;
+  y: number;
+  face: Dir;
+  inv: Inv;
+  moveX: number;
+  moveY: number;
+  scraping: boolean;
+  hitTimer: number;
+  hitTile: number; // tile index being hit, -1 if none
+  yieldAcc: number; // fractional salt carried over (GDD 9)
+}
+
+export type Status = 'ok' | 'input' | 'full' | 'blocked' | 'power' | 'idle';
+
+export interface Building {
+  id: number;
+  kind: BuildingKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  dir: Dir;
+  inp: Inv;
+  out: Inv;
+  prog: number;
+  busy: boolean;
+  status: Status;
+  paid: number;
+}
+
+export interface FlowItem {
+  item: Item;
+  pos: number; // tiles travelled from the buoy tile centre
+}
+
+export interface Flow {
+  items: FlowItem[]; // head (largest pos) first
+  cool: number;
+  blocked: boolean;
+}
+
+export interface Decor {
+  kind: 'house' | 'tree' | 'crate';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  variant: number;
+}
+
+export interface Stats {
+  removed: number;
+  removedTimes: number[]; // sim times of the last minute of removals
+  delivered: number; // bricks handed in for the public delivery
+  earned: number;
+  autoEarned: number;
+  firstPressFeed: boolean;
+  firstAutoSale: boolean;
+}
+
+/** Everything that is saved. Derived data lives in World.d and is rebuilt. */
+export interface SimState {
+  version: 1;
+  seed: number;
+  time: number;
+  w: number;
+  h: number;
+  tile: number[];
+  hard: number[];
+  dmg: number[];
+  crack: number[];
+  players: Player[];
+  buildings: Building[];
+  decor: Decor[];
+  nextId: number;
+  money: number;
+  upgrades: Record<UpgradeKey, number>;
+  flows: Record<number, Flow>;
+  recovery: Inv;
+  stats: Stats;
+  goal: number;
+  power: { supply: number; demand: number; ratio: number };
+}
+
+export interface Segment {
+  buoy: number;
+  dir: Dir;
+  tiles: number[]; // tile indices, buoy tile first
+  target: { kind: 'building'; id: number } | { kind: 'buoy'; id: number } | null;
+}
+
+export interface Derived {
+  /** Building id on each tile, 0 if none. */
+  occ: Int32Array;
+  /** 1 where decor blocks walking and building. */
+  decorBlock: Uint8Array;
+  segments: Map<number, Segment>;
+  byId: Map<number, Building>;
+}
+
+export type GameEvent =
+  | { type: 'hit' }
+  | { type: 'break' }
+  | { type: 'water' }
+  | { type: 'full' }
+  | { type: 'sale'; amount: number; auto: boolean }
+  | { type: 'deliver'; count: number }
+  | { type: 'take'; item: Item; count: number }
+  | { type: 'deposit'; item: Item; count: number }
+  | { type: 'built'; kind: BuildKind }
+  | { type: 'demolished'; refund: number }
+  | { type: 'bought'; key: UpgradeKey; level: number }
+  | { type: 'error'; text: string }
+  | { type: 'firstAuto' }
+  | { type: 'goal'; index: number }
+  | { type: 'win' };
+
+export interface World {
+  s: SimState;
+  d: Derived;
+  events: GameEvent[];
+  dirty: boolean;
+}
