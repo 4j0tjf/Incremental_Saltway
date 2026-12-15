@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>소금길 · 흰부두 디자인 보드</title>
+<link rel="stylesheet" href="screens.css">
+<body>
+<!-- 게임 시작 -->
+<main id="01-start" aria-label="게임 시작">
+<div class="splash"><h1 class="logo">소금길</h1><div class="ribbon dark">우리가 파낸 길에 배가 뜬다</div>
+<div class="frame option row "><img class="" src="../art/rake.svg" alt=""><div><b>혼자 하기</b><span>이 기기에 저장한 군도에서 시작합니다.</span></div>
+</div>
+<div class="frame option row sel"><img class="" src="../art/anchor.svg" alt=""><div><b>협동 군도 만들기</b><span>친구와 함께 항구를 복구합니다.  2~4인</span></div>
+<kbd>E</kbd></div>
+<div class="frame option row "><img class="" src="../art/chart.svg" alt=""><div><b>초대로 참가</b><span>친구가 보낸 초대 코드를 입력합니다.</span></div>
+</div>
+</div>
+<div class="keyguide row dark"><kbd>↑ ↓</kbd>선택<kbd>E</kbd>확인<kbd>O</kbd>설정</div>
+</main>
+<!-- 1인 채집 -->
+<main id="02-solo" aria-label="1인 채집">
+<header><div class="loc row frame"><img class="" src="../art/anchor.svg" alt="">흰부두 <small>혼자 하기</small></div>
+<div class="frame row right"><img class="" src="../art/coin.svg" alt="">보유 자금<b>160원</b><div class="divider"></div>
+<img class="" src="../art/box.svg" alt="">내 짐 <b>7 / 20</b></div>
+</header><div class="frame goal"><h3><img class="" src="../art/flag.svg" alt="">넓은 날 구입하기</h3><div class="row"><img class="" src="../art/coin.svg" alt="">목표 금액<b>160 / 200원</b></div>
+<div class="meter amber"><div style="width:80%"></div>
+</div>
+</div>
+<footer class="frame"><div class="slot "><kbd>WASD</kbd>이동</div>
+<div class="slot current"><kbd>F</kbd><img class="" src="../art/rake.svg" alt="">긁기</div>
+<div class="slot "><kbd>E</kbd>상호작용</div>
+<div class="slot "><kbd>B</kbd><img class="" src="../art/hammer.svg" alt="">건설</div>
+<div class="slot "><kbd>Q</kbd><img class="" src="../art/factory.svg" alt="">공장</div>
+<div class="slot "><kbd>Tab</kbd><img class="" src="../art/chart.svg" alt="">해도</div>
+<div class="slot "><kbd>Space</kbd>정지</div>
+</footer><div class="worker local" style="top:597px;left:742px"><img style="transform:rotate(0deg)" class="" src="../art/player-1.svg" alt=""><img class="rake" src="../art/rake.svg" alt=""></div>
+<div class="zone" style="left:776px;top:628px;width:32px;height:32px;--hi:#ffaf19"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="call dark " style="left:660px;top:482px"><kbd>F</kbd>길게 눌러 긁기</div>
+<div class="call dark " style="left:105px;top:338px"><img class="" src="../art/box.svg" alt="">하역 부두</div>
+</main>
+<!-- 4인 협동 -->
+<main id="03-coop" aria-label="4인 협동">
+<header><div class="loc row frame"><img class="" src="../art/anchor.svg" alt="">흰부두 <small>협동　4 / 4</small></div>
+<div class="frame row right"><img class="" src="../art/coin.svg" alt="">공동 자금<b>1,496원</b><div class="divider"></div>
+<img class="" src="../art/box.svg" alt="">내 짐 <b>7 / 20</b></div>
+</header><div class="status row dark"><div class="dot"></div>
+공장 가동 중</div>
+<div class="frame goal"><h3><img class="" src="../art/flag.svg" alt="">갈대만 수문 열기</h3><div class="row"><img class="" src="../art/salt.svg" alt="">소금층 제거<b>1,061 / 1,200</b></div>
+<div class="meter "><div style="width:88.4%"></div>
+</div>
+<div class="row"><img class="" src="../art/brick.svg" alt="">벽돌 납품<b>36 / 60</b></div>
+<div class="meter amber"><div style="width:60%"></div>
+</div>
+</div>
+<div class="facility" style="left:226px"><img class="" src="../art/dock.svg" alt=""></div>
+<div class="facility" style="left:633px"><img class="" src="../art/press.svg" alt=""></div>
+<div class="facility" style="left:1338px"><img class="" src="../art/pump.svg" alt=""></div>
+<div class="water" style="left:290px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:360px"><img class="" src="../art/brick.svg" alt=""></div>
+<div class="water" style="left:420px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:474px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:680px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:746px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:842px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:902px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:970px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:1060px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:1115px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:1194px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:1290px"><span class="flow">‹‹</span></div>
+<div class="worker local" style="top:602px;left:772px"><img style="transform:rotate(0deg)" class="" src="../art/player-1.svg" alt=""><div class="label"><b class="num" style="--n:#ffcc50">1</b>나</div>
+<img class="rake" src="../art/rake.svg" alt=""></div>
+<div class="worker " style="top:323px;left:1216px"><img style="transform:rotate(180deg)" class="" src="../art/player-2.svg" alt=""><div class="label"><b class="num" style="--n:#81d4ff">2</b>보리</div>
+</div>
+<div class="worker " style="top:323px;left:470px"><img style="transform:rotate(180deg)" class="" src="../art/player-3.svg" alt=""><div class="label"><b class="num" style="--n:#ff9585">3</b>노을</div>
+</div>
+<div class="worker " style="top:412px;left:153px"><img style="transform:rotate(90deg)" class="" src="../art/player-4.svg" alt=""><div class="label"><b class="num" style="--n:#aeea82">4</b>솔</div>
+</div>
+<div class="call dark ping" style="left:801px;top:228px"><img class="" src="../art/flag.svg" alt="">솔　여기부터 파요</div>
+<div class="zone" style="left:808px;top:628px;width:32px;height:32px;--hi:#ffb900"><img class="" src="../art/salt.svg" alt=""></div>
+<footer class="frame"><div class="slot "><kbd>WASD</kbd>이동</div>
+<div class="slot current"><kbd>F</kbd><img class="" src="../art/rake.svg" alt="">긁기</div>
+<div class="slot "><kbd>E</kbd>상호작용</div>
+<div class="slot "><kbd>B</kbd><img class="" src="../art/hammer.svg" alt="">건설</div>
+<div class="slot "><kbd>Q</kbd><img class="" src="../art/factory.svg" alt="">공장</div>
+<div class="slot "><kbd>G</kbd><img class="" src="../art/flag.svg" alt="">신호</div>
+<div class="slot "><kbd>C</kbd>원정대</div>
+</footer></main>
+<!-- 방향 부표 설치 -->
+<main id="04-build" aria-label="방향 부표 설치">
+<header><div class="loc row frame"><img class="" src="../art/anchor.svg" alt="">흰부두 <small>협동　4 / 4</small></div>
+<div class="frame row right"><img class="" src="../art/coin.svg" alt="">공동 자금<b>1,496원</b><div class="divider"></div>
+<img class="" src="../art/box.svg" alt="">내 짐 <b>7 / 20</b></div>
+</header><div class="facility" style="left:633px"><img class="" src="../art/press.svg" alt=""></div>
+<div class="worker local" style="top:477px;left:764px"><img style="transform:rotate(180deg)" class="" src="../art/player-1.svg" alt=""></div>
+<div class="worker " style="top:323px;left:470px"><img style="transform:rotate(180deg)" class="" src="../art/player-3.svg" alt=""><div class="label"><b class="num" style="--n:#ff9585">3</b>노을</div>
+</div>
+<div class="grid" style="left:592px;top:268px;width:448px;height:288px"></div>
+<div class="zone" style="left:752px;top:396px;width:32px;height:32px;--hi:#bdfd98"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="call dark " style="left:713px;top:306px"><kbd>R</kbd>방향 전환</div>
+<div class="flow" style="position:absolute;left:696px;top:390px;font-size:31px">‹‹‹</div>
+<section class="frame sheet "><h2><img class="" src="../art/hammer.svg" alt="">방향 부표<span class="pill green">설치 가능</span></h2><div class="figure"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="row">배치 방향<b>← 서쪽</b></div>
+<div class="row">운송 용량<b>초당 2개</b></div>
+<div class="row">연결 거리<b>최대 8칸</b></div>
+<div class="rule"></div>
+<div class="row"><img class="" src="../art/coin.svg" alt="">건설 비용<b>100원</b></div>
+<div class="row">설치 후 잔액<b>1,396원</b></div>
+<div class="desc"><p>이 수로에 배치할 수 있어요. 소금이 왼쪽 압축기로 이동합니다.</p></div>
+<div class="banner dark"><kbd>E</kbd>설치 확정</div>
+</section><div class="keyguide row dark"><kbd>WASD</kbd>위치 이동<kbd>R</kbd>회전<kbd>E</kbd>설치<kbd>Esc</kbd>취소</div>
+</main>
+<!-- 자동화 공장 -->
+<main id="05-production" aria-label="자동화 공장">
+<header><div class="loc row frame"><img class="" src="../art/anchor.svg" alt="">흰부두 <small>협동　4 / 4</small></div>
+<div class="frame row right"><img class="" src="../art/coin.svg" alt="">공동 자금<b>1,496원</b><div class="divider"></div>
+<img class="" src="../art/box.svg" alt="">내 짐 <b>7 / 20</b></div>
+</header><div class="status row dark"><div class="dot"></div>
+공장 가동 중</div>
+<div class="facility" style="left:226px"><img class="" src="../art/dock.svg" alt=""></div>
+<div class="facility" style="left:633px"><img class="" src="../art/press.svg" alt=""></div>
+<div class="facility" style="left:1338px"><img class="" src="../art/pump.svg" alt=""></div>
+<div class="water" style="left:290px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:360px"><img class="" src="../art/brick.svg" alt=""></div>
+<div class="water" style="left:420px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:474px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:680px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:746px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:842px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:902px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:970px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:1060px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:1115px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:1194px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:1290px"><span class="flow">‹‹</span></div>
+<div class="worker local" style="top:602px;left:772px"><img style="transform:rotate(0deg)" class="" src="../art/player-1.svg" alt=""><div class="label"><b class="num" style="--n:#ffcc50">1</b>나</div>
+<img class="rake" src="../art/rake.svg" alt=""></div>
+<div class="worker " style="top:323px;left:1216px"><img style="transform:rotate(180deg)" class="" src="../art/player-2.svg" alt=""><div class="label"><b class="num" style="--n:#81d4ff">2</b>보리</div>
+</div>
+<div class="worker " style="top:323px;left:470px"><img style="transform:rotate(180deg)" class="" src="../art/player-3.svg" alt=""><div class="label"><b class="num" style="--n:#ff9585">3</b>노을</div>
+</div>
+<div class="worker " style="top:412px;left:153px"><img style="transform:rotate(90deg)" class="" src="../art/player-4.svg" alt=""><div class="label"><b class="num" style="--n:#aeea82">4</b>솔</div>
+</div>
+<div class="dim"></div>
+<section class="frame sheet modal"><h2><img class="" src="../art/factory.svg" alt="">흰부두 자동화 공장<span class="pill green">가동 중</span></h2><div class="stages"><div class=""><img class="" src="../art/pump.svg" alt=""><b>취수기</b><small>소금 30개 / 분</small></div>
+<i>→</i><div class="pick"><img class="" src="../art/press.svg" alt=""><b>압축기</b><small>벽돌 15장 / 분</small></div>
+<i>→</i><div class=""><img class="" src="../art/dock.svg" alt=""><b>선적대</b><small>납품 우선</small></div>
+</div>
+<div class="desc"><p>소금 2개를 4초간 압축해 벽돌 1장을 만듭니다. 납품에 필요한 수량을 모은 뒤 남은 벽돌은 장당 6원에 판매합니다.</p></div>
+<div class="row"><img class="" src="../art/bolt.svg" alt="">사용 전력<b>5 / 10 kW</b></div>
+<div class="meter "><div style="width:50%"></div>
+</div>
+<div class="row"><img class="" src="../art/brick.svg" alt="">납품 대기 벽돌<b>8 / 24장</b></div>
+<div class="meter amber"><div style="width:33.33%"></div>
+</div>
+<div class="banner dark"><kbd>E</kbd>압축기 위치 표시</div>
+</section><div class="keyguide row dark"><kbd>← →</kbd>설비 선택<kbd>E</kbd>위치 표시<kbd>Esc</kbd>닫기</div>
+</main>
+<!-- 운송 중단 -->
+<main id="06-blockage" aria-label="운송 중단">
+<header><div class="loc row frame"><img class="" src="../art/anchor.svg" alt="">흰부두 <small>협동　4 / 4</small></div>
+<div class="frame row right"><img class="" src="../art/coin.svg" alt="">공동 자금<b>1,496원</b><div class="divider"></div>
+<img class="" src="../art/box.svg" alt="">내 짐 <b>7 / 20</b></div>
+</header><div class="worker local" style="top:602px;left:772px"><img style="transform:rotate(0deg)" class="" src="../art/player-1.svg" alt=""><div class="label"><b class="num" style="--n:#ffcc50">1</b>나</div>
+<img class="rake" src="../art/rake.svg" alt=""></div>
+<div class="worker " style="top:323px;left:1216px"><img style="transform:rotate(180deg)" class="" src="../art/player-2.svg" alt=""><div class="label"><b class="num" style="--n:#81d4ff">2</b>보리</div>
+</div>
+<div class="worker " style="top:323px;left:470px"><img style="transform:rotate(180deg)" class="" src="../art/player-3.svg" alt=""><div class="label"><b class="num" style="--n:#ff9585">3</b>노을</div>
+</div>
+<div class="worker " style="top:412px;left:153px"><img style="transform:rotate(90deg)" class="" src="../art/player-4.svg" alt=""><div class="label"><b class="num" style="--n:#aeea82">4</b>솔</div>
+</div>
+<div class="dim"></div>
+<section class="frame sheet modal"><h2><img class="" src="../art/factory.svg" alt="">생산 라인 점검<span class="pill orange">운송 중단</span></h2><div class="stages"><div class=""><img class="" src="../art/pump.svg" alt=""><b>취수기</b><small>저장 30 / 30개</small></div>
+<i>×</i><div class="pick"><img class="" src="../art/press.svg" alt=""><b>압축기</b><small>소금 투입 대기</small></div>
+<i>→</i><div class=""><img class="" src="../art/dock.svg" alt=""><b>선적대</b><small>벽돌 대기</small></div>
+</div>
+<div class="desc warning"><h3><img class="" src="../art/buoy.svg" alt="">부표가 반대 방향을 향하고 있어요</h3><p>다리 동쪽의 첫 부표로 이동해 방향을 서쪽으로 돌리세요. 저장된 소금은 연결이 복구되면 운송됩니다.</p></div>
+<div class="row"><img class="" src="../art/salt.svg" alt="">압축기 원료<b>0 / 12개</b></div>
+<div class="row"><img class="" src="../art/wave.svg" alt="">수로 유량<b>초당 0개 / 최대 2개</b></div>
+<div class="banner dark"><kbd>E</kbd>멈춘 부표 위치 표시</div>
+</section><div class="keyguide row dark"><kbd>← →</kbd>설비 선택<kbd>E</kbd>위치 표시<kbd>Esc</kbd>닫기</div>
+</main>
+<!-- 원정대와 신호 -->
+<main id="07-crew" aria-label="원정대와 신호">
+<header><div class="loc row frame"><img class="" src="../art/anchor.svg" alt="">흰부두 <small>협동　4 / 4</small></div>
+<div class="frame row right"><img class="" src="../art/coin.svg" alt="">공동 자금<b>1,496원</b><div class="divider"></div>
+<img class="" src="../art/box.svg" alt="">내 짐 <b>7 / 20</b></div>
+</header><div class="status row dark"><div class="dot"></div>
+공장 가동 중</div>
+<div class="facility" style="left:226px"><img class="" src="../art/dock.svg" alt=""></div>
+<div class="facility" style="left:633px"><img class="" src="../art/press.svg" alt=""></div>
+<div class="facility" style="left:1338px"><img class="" src="../art/pump.svg" alt=""></div>
+<div class="water" style="left:290px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:360px"><img class="" src="../art/brick.svg" alt=""></div>
+<div class="water" style="left:420px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:474px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:680px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:746px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:842px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:902px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:970px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:1060px"><span class="flow">‹‹</span></div>
+<div class="water" style="left:1115px"><img class="" src="../art/salt.svg" alt=""></div>
+<div class="water" style="left:1194px"><img class="" src="../art/buoy.svg" alt=""></div>
+<div class="water" style="left:1290px"><span class="flow">‹‹</span></div>
+<div class="worker local" style="top:602px;left:772px"><img style="transform:rotate(0deg)" class="" src="../art/player-1.svg" alt=""><div class="label"><b class="num" style="--n:#ffcc50">1</b>나</div>
+<img class="rake" src="../art/rake.svg" alt=""></div>
+<div class="worker " style="top:323px;left:1030px"><img style="transform:rotate(180deg)" class="" src="../art/player-2.svg" alt=""><div class="label"><b class="num" style="--n:#81d4ff">2</b>보리</div>
+</div>
+<div class="worker " style="top:323px;left:470px"><img style="transform:rotate(180deg)" class="" src="../art/player-3.svg" alt=""><div class="label"><b class="num" style="--n:#ff9585">3</b>노을</div>
+</div>
+<div class="worker " style="top:412px;left:153px"><img style="transform:rotate(90deg)" class="" src="../art/player-4.svg" alt=""><div class="label"><b class="num" style="--n:#aeea82">4</b>솔</div>
+</div>
+<div class="call dark ping" style="left:769px;top:228px"><img class="" src="../art/flag.svg" alt="">솔　여기부터 파요</div>
+<section class="frame sheet crew"><h2><img class="" src="../art/anchor.svg" alt="">원정대<span class="pill green">접속 4 / 4</span></h2><div class="who"><img class="" src="../art/player-1.svg" alt=""><b class="num" style="--n:#ffcc50">1</b><div><b>나 · 방장</b><span>염전</span></div>
+<strong>수로 개척</strong></div>
+<div class="who"><img class="" src="../art/player-2.svg" alt=""><b class="num" style="--n:#81d4ff">2</b><div><b>보리</b><span>염천</span></div>
+<strong>취수기 점검</strong></div>
+<div class="who"><img class="" src="../art/player-3.svg" alt=""><b class="num" style="--n:#ff9585">3</b><div><b>노을</b><span>압축소</span></div>
+<strong>벽돌 생산</strong></div>
+<div class="who"><img class="" src="../art/player-4.svg" alt=""><b class="num" style="--n:#aeea82">4</b><div><b>솔</b><span>부두</span></div>
+<strong>공공 납품</strong></div>
+<div class="desc"><p>솔 님이 굴착을 요청했어요.<br>흰부두 · 다리 동쪽</p></div>
+<div class="banner dark"><kbd>E</kbd>신호 위치 확인</div>
+</section><div class="keyguide row dark"><kbd>↑ ↓</kbd>멤버 선택<kbd>G</kbd>신호<kbd>Esc</kbd>닫기</div>
+</main>
+</body></html>
