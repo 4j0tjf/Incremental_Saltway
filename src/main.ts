@@ -276,7 +276,15 @@ addEventListener('keydown', (e) => {
   }
 });
 addEventListener('keyup', (e) => held.delete(e.code));
-addEventListener('blur', () => held.clear());
+addEventListener('blur', () => {
+  held.clear();
+  if (mode === 'play') setMode('pause');
+});
+// Inside an embedded frame keys only arrive after a click; take focus and unlock sound on the first one.
+addEventListener('pointerdown', () => {
+  window.focus();
+  sfx.unlock();
+});
 
 function sendHeldInput() {
   let mx = 0;

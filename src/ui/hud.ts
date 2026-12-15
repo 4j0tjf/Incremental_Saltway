@@ -195,7 +195,7 @@ export interface MenuItem {
 export function renderMenu(items: MenuItem[], sel: number, msg: string) {
   set('menu', `<div class="box"><h1>소금길</h1><div class="tagline">우리가 파낸 길에 배가 뜬다</div>
     ${items.map((m, i) => `<div class="frame opt ${i === sel ? 'on' : ''} ${m.off ? 'off' : ''}"><img src="icons/${m.icon}.svg" alt=""><div><b>${m.title}</b><small>${m.sub}</small></div></div>`).join('')}
-    <div class="foot">${msg || '키보드로 플레이합니다 · ↑↓ 선택 · E 확인'}</div></div>`);
+    <div class="foot">${msg || '화면을 한 번 클릭한 뒤 키보드로 플레이 · ↑↓ 선택 · E 확인'}</div></div>`);
 }
 
 export { ITEM_NAME };
