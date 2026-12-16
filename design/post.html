@@ -1,0 +1,471 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>소금길 · 등대 우편국</title>
+<style>
+@font-face{font-family:gal;src:url("source/Galmuri11-Bold.woff2")}
+*{box-sizing:border-box}body{margin:0;background:#0d2430;color:#fff2cd;font:16px/1.6 system-ui,sans-serif;word-break:keep-all}main{max-width:1240px;margin:auto;padding:26px 28px 70px}h1,h2,h3,button,.badge,output{font-family:gal,sans-serif;font-weight:normal;margin:0}h1{font-size:31px;line-height:1.35}h2{font-size:23px}header,.bar,.controls,.tools,.row{display:flex;gap:12px;align-items:center}header,.bar,.row{justify-content:space-between}header{margin-bottom:22px}header img{width:64px;image-rendering:pixelated}.badge{color:#f5bb61;font-size:13px;letter-spacing:.08em}a{color:#a5e2d8;text-decoration:none}a:hover{text-decoration:underline}button,a,input{cursor:pointer;touch-action:manipulation}button{background:#203f49;color:#ebf6eb;border:1px solid #46717a;padding:10px 14px;font-size:14px;border-radius:5px;box-shadow:0 3px #071b20}button:hover{border-color:#ffce74}button[aria-pressed=true],button:active{background:#ffd181;color:#42261d;border-color:#ffe5ac}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f89c40;outline-offset:2px}
+.frame{display:grid;grid-template-columns:minmax(0,1fr) 218px;gap:16px}#scene{display:block;width:100%;aspect-ratio:16/9;cursor:zoom-in;object-fit:contain;background:#0a1921}figure{margin:0;border:2px solid #486773;background:#16333f;overflow:hidden;border-radius:8px}figcaption{padding:15px 20px 17px}p{margin:4px 0 0;color:#b5cfce;font-size:15px}#rail{display:grid;gap:6px;grid-template-rows:repeat(11,1fr)}#rail button{text-align:left;font-size:15px;padding:7px 10px}button span{opacity:.74;font-size:12px;margin-right:11px}#gallery{min-width:0}section{margin-top:37px}#awards{background:#ffedc0;color:#482a20;padding:22px 26px;border:4px solid #b6783d;outline:2px solid #37201f;border-radius:6px;box-shadow:inset 0 0 0 3px #ffd383}#awards p{color:#633d27}input{width:100%;accent-color:#167567;margin:18px 0 6px}output{font-size:21px;color:#22634b}#inventory{display:flex;gap:10px;flex-wrap:wrap;margin-top:13px}#inventory button{box-shadow:none;font-size:13px;background:#f5cf8e;color:#693920;border-color:#bb844a}#inventory button[aria-pressed=true]{background:#22634b;color:white}#inventory button:disabled{opacity:.55;cursor:default}#info{min-height:1.6em;margin-top:12px}
+.tools{flex-wrap:wrap;margin:15px 0 18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}article{display:flex;flex-direction:column;padding:18px 19px;background:#173643;border:1px solid #30515c;border-radius:6px}article h3{font-size:18px;margin:5px 0}article p{flex:1;margin-bottom:17px}article footer{font-size:14px;color:#9fe2ca;border-top:1px solid #345661;padding-top:9px}article .badge{letter-spacing:0}dialog{border:0;background:#122932;padding:0;max-width:99vw;max-height:99vh}dialog::backdrop{background:#020b10ef}dialog img{display:block;max-width:98vw;max-height:96vh;cursor:zoom-out}dialog button{position:absolute;right:12px;bottom:12px}small{color:#95b6bc;display:block;padding-top:20px}
+@media(max-width:950px){.frame{grid-template-columns:100%}#rail{display:flex;flex-wrap:wrap}#rail button{font-size:13px;padding:6px 9px}.grid{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){main{padding:16px 12px}header img{width:44px}h1{font-size:23px}h2{font-size:17px}.badge,header a{font-size:12px}.grid{grid-template-columns:1fr}.bar{gap:6px}#rail{flex-wrap:nowrap;overflow-x:auto;padding:4px 0 10px}#rail button{flex:none}.controls{gap:5px}button{padding:8px 9px;font-size:12px}figcaption,#awards{padding:14px}.tools{gap:6px}p{font-size:14px}output{font-size:16px}}
+</style>
+<main>
+<header><div class="controls"><img src="art/post-gull.svg" alt=""><div><div class="badge">소금길　/　확장 시안</div><h1>등대 우편국</h1></div></div><a href="#missions">의뢰 40건 ↓</a></header>
+<div class="frame"><figure id="gallery"><img id="scene" alt="" role="button" tabindex="0" aria-label="화면 확대"><figcaption aria-live="polite"><div class="bar"><h2 id="title"></h2><div class="controls"><button id="prev" aria-label="이전 화면">←</button><button id="next" aria-label="다음 화면">→</button></div></div><p id="desc"></p></figcaption></figure><div id="rail"></div></div>
+<section id="awards"><div class="bar"><h2>흰부두 복구 미리 보기</h2><output for="count" id="total"></output></div>
+<p>소인 수를 바꿔 마을의 변화와 장비 효과를 확인하세요.</p>
+<input aria-label="누적 소인" type="range" id="count" min="0" max="36" value="4"><h3 id="town" aria-live="polite"></h3>
+<div id="inventory"></div><p id="info"></p></section>
+<section id="missions"><div class="bar"><h2>우편 수첩</h2><a href="#gallery">화면 보기 ↑</a></div>
+<p>주민 편지와 곁섬 의뢰는 첫 완료 시 소인 하나를 받습니다. 야간 특송은 전용 외형을 줍니다.</p>
+<div class="tools" id="filters"></div><div class="grid" id="cards"></div></section>
+<small>개발 전 검토용 시안입니다. 그림을 눌러 확대하거나 방향키로 넘겨 보세요. 게임 진행에는 영향을 주지 않습니다.</small>
+</main><dialog><img alt="확대 화면"><button>닫기</button></dialog>
+<script>
+const shots=[
+ [
+  "27-letters",
+  "모래의 첫 편지",
+  "첫 강화 직후 J로 연다. 돈과 재료를 쓰지 않고 배달부 모래를 만난다.",
+  "boards/27-letters.webp"
+ ],
+ [
+  "28-deliver",
+  "첫 우편함을 여는 날",
+  "주민의 우편함에 편지를 넣으면 첫 소인이 찍히고 물때섬 항로가 열린다.",
+  "boards/28-deliver.webp"
+ ],
+ [
+  "29-archipelago",
+  "곁섬 해도",
+  "흰부두·붉은톱·거울여·진주협에서 해당 항구의 첫 편지를 배달하면 곁섬이 하나씩 열린다.",
+  "boards/29-archipelago.webp"
+ ],
+ [
+  "30-tide",
+  "물때섬 · 바닷물 한 모금",
+  "다리의 손잡이로 수문을 순서대로 연다. 물때가 바뀌어도 채운 염전은 유지된다.",
+  "boards/30-tide.webp"
+ ],
+ [
+  "31-copper",
+  "단풍제철소 · 쌍둥이 수차",
+  "화물 도착량에 맞춰 분기 비율을 조절한다. 동료는 반대편에서 도착 수량을 알릴 수 있다.",
+  "boards/31-copper.webp"
+ ],
+ [
+  "32-frost",
+  "눈샘섬 · 얼어붙은 우편선",
+  "열량 8로 관을 잇는다. 길을 바꾸면 걷어 낸 구간의 열량은 되돌아온다.",
+  "boards/32-frost.webp"
+ ],
+ [
+  "33-reef",
+  "별빛여 · 잠든 등대",
+  "달·별·파도 순서를 따라 등불을 켠다. 혼자서도 순차 조작할 수 있다.",
+  "boards/33-reef.webp"
+ ],
+ [
+  "34-rebuild",
+  "흰부두 · 우편국 복구",
+  "누적 소인 4개로 우편국이 들어선다. 이미 모은 소인은 계속 남는다.",
+  "boards/34-rebuild.webp"
+ ],
+ [
+  "35-loadout",
+  "특송 장비 · 병목 예측",
+  "압축기의 정격은 늘어도 취수가 부족하면 실제 생산량은 그대로다. 장착 전에 두 값을 함께 본다.",
+  "boards/35-loadout.webp"
+ ],
+ [
+  "36-relay",
+  "엔딩 이후 · 야간 특송",
+  "네 섬을 잇는 연속 운송에 도전한다. 완료된 구간을 보존한 채 중단한 섬부터 재개한다.",
+  "boards/36-relay.webp"
+ ],
+ [
+  "37-starter",
+  "흰부두 · 초반 강화 8종",
+  "첫 배달과 병행하는 성장 상점. 기본 속도 강화 후 48원을 모은 시점의 범위 구매 예시다.",
+  "boards/37-starter.webp"
+ ]
+],tasks=[
+ [
+  "흰부두",
+  "물에 젖은 편지",
+  "배달부 모래",
+  "부두에서 젖은 봉투를 주워 빨간 지붕 집에 넣는다.",
+  "물때섬 항로"
+ ],
+ [
+  "흰부두",
+  "갈매기의 샛길",
+  "뱃사공 해솔",
+  "표시된 소금 4칸을 F로 파서 두 웅덩이를 잇고 종이배를 띄운다.",
+  "샛길 표지판"
+ ],
+ [
+  "흰부두",
+  "불 꺼진 창고",
+  "창고지기 진",
+  "첫 자동 매출 뒤 시험 부표를 돌려 기름통 2개를 창고로 보낸다.",
+  "창고 불빛"
+ ],
+ [
+  "갈대만",
+  "바람에 걸린 연",
+  "연 장인 단",
+  "바람개비 3개의 방향을 따라가 갈대밭 끝에서 연을 걷는다.",
+  "연 달린 지붕"
+ ],
+ [
+  "갈대만",
+  "얕은 물의 흔적",
+  "조개잡이 윤",
+  "발자국 4쌍을 조사해 물 밑 징검돌을 순서대로 밟는다.",
+  "징검돌 노출"
+ ],
+ [
+  "갈대만",
+  "얽힌 그물",
+  "직조공 린",
+  "해초와 조개 표본을 부표로 나눠 두 그물에 각 3개를 모은다.",
+  "염색 그물"
+ ],
+ [
+  "붉은톱",
+  "거꾸로 온 소포",
+  "철공 솔",
+  "역류 지선의 소포를 건져 바닥 각인과 같은 용광로에 돌려준다.",
+  "단풍제철소 항로"
+ ],
+ [
+  "붉은톱",
+  "대장간의 박자",
+  "풀무꾼 현",
+  "모루에 새겨진 긴 신호와 짧은 신호 4개를 레버 두 개로 재현한다.",
+  "모루 풍경"
+ ],
+ [
+  "붉은톱",
+  "녹슨 빗장",
+  "수문지기 초",
+  "시험 수문을 닫고 역류를 재현해 보관함 3곳을 마른 채로 지킨다.",
+  "철제 수위계"
+ ],
+ [
+  "유목항",
+  "떠내려온 주소",
+  "목수 다래",
+  "나뭇결을 맞춰 세 조각을 회전하고 완성한 명패를 집에 단다.",
+  "눈에 띄는 문패"
+ ],
+ [
+  "유목항",
+  "동쪽에 닿는 다리",
+  "도선사 온",
+  "발판 4개를 옮겨 두 섬 사이에 끊기지 않는 길을 낸다.",
+  "보행교 개방"
+ ],
+ [
+  "유목항",
+  "한 줄로 서세요",
+  "항만장 결",
+  "합류점에 신호를 달아 목재와 구리 표본을 번갈아 3쌍 통과시킨다.",
+  "부두 신호기"
+ ],
+ [
+  "거울여",
+  "빛바랜 우표",
+  "감정사 담",
+  "거울 2개를 돌려 우표 뒷면에 비친 눈꽃 문양을 읽는다.",
+  "눈샘섬 항로"
+ ],
+ [
+  "거울여",
+  "둘 중 하나",
+  "우체부 연",
+  "환적지 둘에 빈 배를 각각 띄워 반사 표식이 보이는 쪽을 고른다.",
+  "안전 표식"
+ ],
+ [
+  "거울여",
+  "세 갈래 햇살",
+  "렌즈공 해",
+  "반사판 3개로 두 수광판을 동시에 밝히고 가운데 렌즈를 고정한다.",
+  "유리 천창"
+ ],
+ [
+  "온천섬",
+  "증기 속 발자국",
+  "탕지기 산",
+  "분출 예고가 있는 칸을 피해 길 잃은 새 세 마리를 둥지로 이끈다.",
+  "온천 둥지"
+ ],
+ [
+  "온천섬",
+  "식어 버린 찻잔",
+  "찻집 주인 봄",
+  "보온 덮개 2개를 긴 구간에 씌워 도착 온도를 60도 이상으로 맞춘다.",
+  "김 오르는 찻집"
+ ],
+ [
+  "온천섬",
+  "흐린 물의 원인",
+  "정비사 호",
+  "검사지로 세 분기 중 오염된 한 줄을 찾고 필터를 끼워 다시 검사한다.",
+  "맑은 족욕탕"
+ ],
+ [
+  "진주협",
+  "달이 뜨는 곳",
+  "잠수부 은",
+  "진주 세 알을 크기순으로 등좌에 올려 숨은 밤길을 밝힌다.",
+  "별빛여 항로"
+ ],
+ [
+  "진주협",
+  "안개 속의 배",
+  "등대지기 별",
+  "뱃고동 3개를 자막 문양과 대조해 맞는 배에 답신한다.",
+  "안개 종"
+ ],
+ [
+  "진주협",
+  "엇갈린 귀항",
+  "관제사 솔비",
+  "대기 부두를 옮겨 배 두 척을 교차 없이 각자 왕복시킨다.",
+  "두 줄의 깃발"
+ ],
+ [
+  "편지바다",
+  "반송된 엽서",
+  "기록관 이든",
+  "엽서에 그려진 연·모루·천창을 항구 이름 세 개와 맞춘다.",
+  "항구 벽화"
+ ],
+ [
+  "편지바다",
+  "사라진 여덟째 도장",
+  "인쇄공 마루",
+  "운항일지의 빈 칸을 찾아 해당 부두 문양을 탁본한다.",
+  "기념 소인판"
+ ],
+ [
+  "편지바다",
+  "집으로 가는 길",
+  "선장 새벽",
+  "세 시험 노선을 연결해 모형 우편선을 흰부두로 돌려보낸다.",
+  "귀항 모형 전시"
+ ],
+ [
+  "물때섬",
+  "바닷물 한 모금",
+  "수문 실습",
+  "1 → 2 → 3 순서로 수문을 열어 염전 세 곳을 채운다.",
+  "염전 물빛"
+ ],
+ [
+  "물때섬",
+  "거꾸로 흐르는 편지",
+  "우회 수로",
+  "2번을 닫고 3번에서 1번으로 역방향 종이배를 보낸다.",
+  "배 모양 풍향계"
+ ],
+ [
+  "물때섬",
+  "마르지 않는 못",
+  "저수지",
+  "양쪽 못을 채운 뒤 중앙 수문을 닫아 썰물 한 번을 견딘다.",
+  "갈대 정원"
+ ],
+ [
+  "단풍제철소",
+  "쌍둥이 수차",
+  "균등 분기",
+  "꾸러미 12개를 서쪽과 동쪽 수차에 6개씩 보낸다.",
+  "수차 회전"
+ ],
+ [
+  "단풍제철소",
+  "기울어진 저울",
+  "편중 분기",
+  "네 묶음으로 서쪽 7개와 동쪽 5개를 맞춘다.",
+  "황동 저울"
+ ],
+ [
+  "단풍제철소",
+  "멈춘 풀무",
+  "임시 우회",
+  "서쪽이 막힌 첫 묶음은 동쪽으로 전부 우회하고 나머지로 양쪽 6개를 맞춘다.",
+  "불붙은 풀무"
+ ],
+ [
+  "눈샘섬",
+  "얼어붙은 우편선",
+  "온수 연결",
+  "열량 8로 여덟 구간을 회전·연결해 부두의 얼음을 녹인다.",
+  "우편선 진수"
+ ],
+ [
+  "눈샘섬",
+  "두 집의 겨울",
+  "분기관",
+  "공용 4칸과 가지 2칸씩을 연결해 두 집의 난로를 동시에 켠다.",
+  "창가의 김"
+ ],
+ [
+  "눈샘섬",
+  "얼음 밑 지름길",
+  "경로 교체",
+  "끊어진 관 3개를 회수해 우회로를 만들고 보온함 3개를 보낸다.",
+  "온실 개방"
+ ],
+ [
+  "별빛여",
+  "잠든 등대",
+  "첫 점등",
+  "달 → 별 → 파도 순으로 켜서 바다 쪽 등대를 깨운다.",
+  "밤 항로 조명"
+ ],
+ [
+  "별빛여",
+  "물에 비친 별",
+  "반사 신호",
+  "수면에 비친 파도 → 달 → 별을 거꾸로 읽어 점등한다.",
+  "반딧불 군락"
+ ],
+ [
+  "별빛여",
+  "두 배의 답신",
+  "교대 관제",
+  "흰 배의 달·별과 푸른 배의 파도·달을 한 신호씩 번갈아 보낸다.",
+  "쌍등대 점등"
+ ],
+ [
+  "야간 특송",
+  "새벽 첫 배",
+  "기본 운송",
+  "염전 3곳 채우기 → 6대6 분류 → 온수관으로 보온함 3개 운송 → 달·별·파도 점등",
+  "금빛 우편선 깃발"
+ ],
+ [
+  "야간 특송",
+  "거꾸로 쓴 주소",
+  "역방향 운송",
+  "반사 신호 해독 → 두 집 난방 → 서쪽 7개 분류 → 종이배 역송",
+  "거울 돛"
+ ],
+ [
+  "야간 특송",
+  "겨울 구조선",
+  "긴급 수리",
+  "막힌 수차 우회 → 썰물에 두 못 유지 → 관 3개 교체 → 두 배에 교대 답신",
+  "눈꽃 뱃머리"
+ ],
+ [
+  "야간 특송",
+  "마지막 배달부",
+  "경로 선택",
+  "두 집 중 먼저 난방할 집 선택 → 서쪽 집이면 7대5, 동쪽이면 5대7 → 많은 쪽부터 두 못 채우기 → 해당 배의 신호 먼저 교대 답신",
+  "모래의 선장 모자"
+ ]
+],mods=[
+ [
+  "4",
+  "덧날",
+  "직접 채집 타격 빈도 +10%p. 채집 속도 강화와 더한다."
+ ],
+ [
+  "4",
+  "우편 가방",
+  "일반 적재량 +5칸. 의뢰품은 전용 칸을 쓴다."
+ ],
+ [
+  "4",
+  "길잡이",
+  "다음 표식까지 걸을 수 있는 최단 경로를 바닥에 표시한다."
+ ],
+ [
+  "10",
+  "압착판",
+  "압축기 작업 빈도 +20%p. 소금 소모 비율은 유지한다."
+ ],
+ [
+  "10",
+  "순풍돛",
+  "운하의 화물 이동 속도 +25%p. 간선 처리 한도는 유지한다."
+ ],
+ [
+  "10",
+  "큰 수조",
+  "취수기 출력 대기 공간 +10개. 분당 채취량은 유지한다."
+ ],
+ [
+  "18",
+  "수차 날개",
+  "물레 한 대의 기본 발전량 기준으로 모든 물레의 출력을 각각 15% 높인다."
+ ],
+ [
+  "18",
+  "쌍도르래",
+  "선적대 작업 빈도 +15%p. 판매 단가는 유지한다."
+ ],
+ [
+  "18",
+  "보온관",
+  "눈샘섬 실습 열량 +1. 여덟 칸을 이을 때 한 칸 더 우회할 수 있다."
+ ],
+ [
+  "27",
+  "물때 종",
+  "물때가 바뀌기 5초 전에 다음 물길을 점선으로 표시한다."
+ ],
+ [
+  "27",
+  "분기판",
+  "꾸러미를 보내기 전에 이번 묶음의 양쪽 도착 수량을 미리 표시한다."
+ ],
+ [
+  "27",
+  "기억 등불",
+  "다음 순서의 등불 위에 문양과 화살표를 띄운다."
+ ]
+];
+const $=s=>document.querySelector(s), rail=$('#rail'),dialog=$('dialog'),scene=$('#scene')
+function btn(root,t,cb){let b=document.createElement('button');b.innerHTML=t;b.onclick=cb;root.append(b);return b}
+function mark(root,i){Array.from(root.children).forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
+let cur=6;
+function show(i){
+ cur=(i+shots.length)%shots.length
+ const [id,n,d,url]=shots[cur]
+ scene.src=url;scene.alt=n; $('dialog img').src=url
+ $('#title').textContent=id.slice(0,2)+'　'+n;$('#desc').textContent=d;mark(rail,cur)
+ if(rail.scrollWidth>rail.clientWidth)rail.scrollLeft=rail.children[cur].offsetLeft-rail.offsetLeft-16
+}
+;['첫 편지','우편함 배달','곁섬 해도','물때섬','단풍제철소','눈샘섬','별빛여','우편국 복구','특송 장비','야간 특송','초반 강화'].forEach((n,i)=>btn(rail,'<span>'+(27+i)+'</span>'+n,()=>show(i)))
+$('#prev').onclick=()=>show(cur-1);$('#next').onclick=()=>show(cur+1)
+scene.onclick=()=>dialog.showModal();scene.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();scene.click()}}
+dialog.onclick=()=>dialog.close()
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowLeft')show(cur-1);if(e.key==='ArrowRight')show(cur+1)})
+show(cur)
+const levels=[[0,'빈터',0],[1,'우편함',0],[4,'우편국',1],[10,'작업장',2],[18,'해안 등대',3],[27,'등대 신호기',3],[36,'모래의 답장',3]]
+let gear=0
+function equip(i){gear=i;mark($('#inventory'),i);$('#info').textContent=i<0?'소인 4개를 모으면 첫 장비가 열립니다.':mods[i][1]+'　·　'+mods[i][2]}
+mods.forEach(([n,t,d],i)=>btn($('#inventory'),t,()=>equip(i)))
+function update(){
+ let n=+$('#count').value,lv=levels.filter(v=>v[0]<=n).at(-1),next=levels.find(v=>v[0]>n)
+ $('#total').textContent='소인 '+n+' / 36'
+ $('#town').textContent=lv[1]+'　·　장착 '+lv[2]+'칸　·　'+(next?next[1]+'까지 '+(next[0]-n)+'개':'복구 완료')
+ Array.from($('#inventory').children).forEach((b,i)=>{let cost=+mods[i][0];b.disabled=cost>n;b.textContent=mods[i][1]+(cost>n?' · '+cost:'')})
+ equip(n<4?-1:gear<0||mods[gear][0]>n?0:gear)
+}
+$('#count').oninput=update;update()
+const filters=$('#filters'),cards=$('#cards')
+function list(i){mark(filters,i);cards.replaceChildren()
+ tasks.forEach(([area,n,who,d,reward],j)=>{if(i&&i!==(j<24?1:j<36?2:3))return
+ let a=document.createElement('article')
+ a.innerHTML='<div class="badge">'+String(j+1).padStart(2,'0')+'　'+area+' · '+who+'</div><h3>'+n+'</h3><p>'+d+'</p><footer>✦　'+reward+'</footer>';cards.append(a)
+ })}
+;['전체 40','주민 편지 24','곁섬 의뢰 12','야간 특송 4'].forEach((n,i)=>btn(filters,n,()=>list(i)))
+list(0)
+</script></html>
