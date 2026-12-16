@@ -68,8 +68,35 @@ b.teal,.teal{color:#126254}
 .stats b,.values b{color:#155a4d;font-size:20px}
 .values{background:#f8d891;border:0;border-radius:4px;padding:11px 14px}
 .tip{padding:10px 15px;font-size:17px;background:#ffe3a0;color:#713a23}
-.basic{grid-template-columns:670px 1fr}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:1}
+.basic{grid-template-columns:622px 1fr}
+.ledger{flex-direction:row;padding:10px 15px}
+.ledger img{width:32px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:10px;flex:1}
+.cards .entry{padding:10px 13px;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:5px}
+.cards .row{gap:9px}
+.cards .entry img{width:48px;height:48px}
+.cards .entry small{margin:0;font-size:17px;font-weight:700}
+.cards .entry b{font-size:19px}
+.cards .tierline{height:10px;gap:3px;margin:4px 0}
+.cards .tierline i.future{background:#edbf72}
+.cards .hot .tierline i.future{background:#fff5ac}
+.cards .entry.complete{background:#d3e5ad;border-color:#638152;box-shadow:inset 0 0 0 3px #eef4be}
+.cards .complete .price{color:#155544}
+.cards .entry.hot{border-color:#54261b;box-shadow:inset 0 0 0 3px #fff5ba,0 0 0 2px #803719}
+.cards .entry.complete.hot{background:#a9dcac}
+.detail .showcase{display:flex;align-items:center;justify-content:center;color:#fffade;height:129px;border:3px solid #492529;border-radius:6px;gap:16px;box-shadow:inset 0 0 0 4px #fff4b83d}
+.showcase.gold{background:radial-gradient(circle at 22% 45%,#438b79,transparent 42%),repeating-linear-gradient(135deg,#17444c 0 14px,#1b4c51 14px 28px)}
+.showcase.wind{background:repeating-linear-gradient(155deg,#315679 0 11px,#355b80 11px 22px)}
+.showcase small{color:#ffdb84;font-size:18px}
+.showcase b{font-size:24px;display:block;margin-top:4px;text-shadow:0 3px #1e2b3e}
+.showcase img{height:96px;filter:drop-shadow(0 4px #19273880)}
+.steps{display:flex;gap:4px;margin:12px 0}
+.steps div{flex:1;background:#f4d79f;border:2px solid #c59462;border-radius:4px;text-align:center;padding:5px 0}
+.steps small,.steps b{font-size:16px;display:block}
+.steps .now{background:#195c51;border-color:#153a35;color:#fff9d6}
+.steps .now small{color:#ffda7c}
+.steps .soon{background:#ffbb53;border-color:#a3511e}
+.button.capped{background:#42684f;cursor:default;filter:none}
 .poster{position:relative;isolation:isolate;overflow:hidden;text-align:center;display:flex;align-items:center;justify-content:center;gap:26px;border:3px solid #542f29;border-radius:6px;margin-bottom:16px;height:163px;background-color:#226b72;background-image:radial-gradient(ellipse at 50% 95%,#55b09c,transparent 75%),repeating-linear-gradient(135deg,transparent 0 14px,#103c541f 14px 17px);box-shadow:inset 0 0 0 4px #ffecaf3b}
 .poster:before,.poster:after{content:"✦　　✧";position:absolute;color:#ffe998;font-size:22px;left:26px;top:30%;z-index:-1}
 .poster:after{left:auto;top:49%;right:23px}

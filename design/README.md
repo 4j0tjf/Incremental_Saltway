@@ -2,9 +2,26 @@
 
 **2D 3/4 탑다운 · 1인 및 2~4인 협동 · 키보드 조작**
 
+## 소금 단가와 장화 · 화면 51~54
+
+[상점 열기](market.html?board=51) · [전체 화면 64장](review.html#s51) · [기획서 11절](../docs/Saltway_GDD.html#value) · [소금 단가 아이콘](art/up-value.svg) · [장화 아이콘](art/up-stride.svg)
+
+![소금 단가 구매 전후와 기본 강화 아홉 항목의 진행도](boards/51-value.webp)
+
+저장소를 내려받아 `design/market.html`을 열면 51번 시안으로 시작한다. E를 네 번 눌러 단가를 올리고 →로 자동 판매 탭을 열면 소금 40개의 예상액이 80원에서 112원으로 오른다. 각 예시는 이월액 0원에서 시작한다. 52번에서는 E로 장화를 다섯 번 강화해 평지 24칸의 이동 시간을 비교한다.
+
+기본 강화는 3×3으로 배치한다. 채운 눈금은 현재 단계, 전체 눈금은 구매 한도다. 남은 횟수는 오른쪽에 표시하고, 완료한 항목에는 체크 표시와 ‘최대’를 붙인다. 위아래 방향키로 항목을 하나씩 선택한다. 이전 그림과 수치가 다르면 39~41번과 51~54번을 따른다.
+
+| 화면 | 확인할 내용 |
+| --- | --- |
+| [51 · 소금 단가](boards/51-value.webp) | 소금 한 개의 가격을 0.2원씩 네 번 올릴 수 있다. E로 강화한 뒤 자동 판매 탭에서 소금 40개의 예상 수입을 확인해 보자. |
+| [52 · 장화 강화](boards/52-stride.webp) | 한 번에 초당 0.8칸씩 빨라진다. 24칸을 걷는 데 걸리는 시간이 6초에서 최단 3초로 줄어든다. |
+| [53 · 최대 단계](boards/53-limit.webp) | 기본 강화 아홉 항목을 모두 완료한 상점이다. 최대 단계에서는 가격 대신 완료 표시가 뜨고 추가 비용이 들지 않는다. |
+| [54 · 강화 후 정산](boards/54-payout.webp) | 단가 4단계에서 소금 40개는 112원이다. 10개를 남기면 30개만 판매해 84원을 받는다. |
+
 ## 현장 상점과 방향 부표 · 화면 38~50
 
-[조작 시안](market.html) · [전체 화면 60장](review.html#s38) · [기획서 37절](../docs/Saltway_GDD.html#s37) · [갈퀴 개조 38절](../docs/Saltway_GDD.html#s38) · [화면 구성](source/market.css) · [동작과 예시 데이터](source/market.js)
+[조작 시안](market.html) · [전체 화면 64장](review.html#s38) · [기획서 37절](../docs/Saltway_GDD.html#s37) · [갈퀴 개조 38절](../docs/Saltway_GDD.html#s38) · [화면 구성](source/market.css) · [동작과 예시 데이터](source/market.js)
 
 ![염전 노예 탭의 소금 인형 고용과 역할 배정](boards/42-hire.webp)
 
@@ -44,7 +61,7 @@
 
 ## 첫 강화와 채집 · 이전 시안 10장
 
-[첫 강화 #6](https://github.com/4j0tjf/Incremental_Saltway/issues/6) · [픽셀 시트 #7](https://github.com/4j0tjf/Incremental_Saltway/issues/7) · [수정용 원본](source/harvest.html) · [동작 미리 보기](motion.html) · [전체 시안 60장](review.html)
+[첫 강화 #6](https://github.com/4j0tjf/Incremental_Saltway/issues/6) · [픽셀 시트 #7](https://github.com/4j0tjf/Incremental_Saltway/issues/7) · [수정용 원본](source/harvest.html) · [동작 미리 보기](motion.html) · [전체 시안 64장](review.html)
 
 ![강화 8종과 공동 자금, 네 명의 위치](boards/27A-dock.webp)
 
@@ -143,7 +160,7 @@ if (pixels) ctx.drawImage(gauge, 32 + inset, row * 32, pixels, 32, x + inset, y,
 <a id="additional"></a>
 ## 서버 PC 로그인과 추가 디자인
 
-[기획서 23절](../docs/Saltway_GDD.html#login) · [전체 시안 60장](review.html) · [동작 확인](motion.html) · [11~26 수정용 원본](source/extension.html)
+[기획서 23절](../docs/Saltway_GDD.html#login) · [전체 시안 64장](review.html) · [동작 확인](motion.html) · [11~26 수정용 원본](source/extension.html)
 
 서버 PC에서 인증 후 닉네임을 처음 한 번만 받는다. **첫 로그인은 21 → 22 → 23**, **기존 계정은 21 → 23** 순서로 진행한다. 실제 계정 정보가 필요 없는 화면 시안이다. HTML은 내려받은 뒤 브라우저에서 열 수 있다.
 
@@ -260,7 +277,7 @@ if (pixels) ctx.drawImage(gauge, 32 + inset, row * 32, pixels, 32, x + inset, y,
 
 ## 파일 구성
 
-- [boards](boards/)에 시안 60장과 GIF 2편을 담았다. 04와 13~17은 설치할 칸이 잘 보이도록 2배 확대했다.
+- [boards](boards/)에 시안 64장과 GIF 2편을 담았다. 04와 13~17은 설치할 칸이 잘 보이도록 2배 확대했다.
 - [art](art/)에 흰부두 배경, 캐릭터 4종, 도구와 설비 등 아이콘 22종을 담았다. 마을과 염전은 한 장의 3/4 시점 배경이다. 설비, 잔교, 결정과 수로, 인물은 개별 레이어로 배치했다.
 - 폴더 구조를 유지한 채 [source/screens.html](source/screens.html)을 브라우저에서 열면 열 개 화면을 세로로 볼 수 있다. 문구와 배치는 HTML에서, 색과 크기는 [screens.css](source/screens.css)에서 편집한다.
 - 한글 글꼴은 [갈무리11](https://github.com/quiple/galmuri) 보통체와 굵은체를 사용했다. [SIL Open Font License 1.1](source/Galmuri-LICENSE.txt)
