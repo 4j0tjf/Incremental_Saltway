@@ -165,3 +165,59 @@ b.teal,.teal{color:#126254}
 #list button{font-size:14px}
 .inlineField{position:absolute;left:516px;top:334px;width:504px;z-index:4;padding:24px 30px;box-shadow:0 0 0 1200px #260f1288,inset 0 0 0 3px #ce7d3e}
 .inlineField input{display:block;margin:16px 0;padding:12px;width:100%;font:20px G;background:#fff4d2;border:2px solid #864525}
+
+/* Mouse and keyboard use the same selection. */
+#ui button:not(:disabled):hover{outline:2px solid #064f51;outline-offset:1px}
+#ui .entry.hot{outline:3px solid #502617;outline-offset:-2px}
+#ui .entry.hot:after{content:'✓';position:absolute;right:3px;top:3px;padding:0 4px;background:#13594a;border:2px solid #fff3ba;border-radius:4px;color:white;font:bold 17px/22px G}
+#ui button:disabled{cursor:default;filter:none}
+#ui .node.preview{outline:3px solid #185443;outline-offset:-3px}
+.tips img{width:32px}
+.crew .roles button{min-height:115px}
+.crew .zoneRow{display:flex;align-items:center;gap:9px;background:#d0e4c1;border:2px solid #63794b;padding:13px 10px;border-radius:6px;flex:1}
+.zoneRow small{display:block;margin-top:1px;font-size:15px}
+.zoneRow img{width:50px}
+.zoneRow .tile,.zoneRow .button{font-size:16px;flex:none;padding:9px 11px}
+.zoneRow b{font-size:18px;color:#19574a}
+.zoneRow .tile{margin-left:auto}
+.workerArt{height:178px}
+.shiftControls{position:absolute;display:flex;top:102px;right:25px;gap:10px}
+.shiftControls .button{padding:6px 14px}
+.shiftControls .button:first-child,.mutedButton{background:#844625;box-shadow:inset 0 3px #c18152,inset 0 -4px #5a331b}
+.report{position:absolute;width:411px;right:23px;bottom:71px;padding:25px}
+.report h2{font-size:24px;padding-bottom:10px;border-bottom:2px dashed #ac713b}
+.report h2 img{width:44px;height:44px}
+.report p{font-size:17px;line-height:1.6;margin:12px 0}
+.report .button{width:100%}
+.report .values{margin-top:7px;background:#ffce71}
+.activity{display:flex;align-items:center;gap:11px;padding:8px 0}
+.activity>div{display:grid;flex:1;grid-template-columns:auto auto;align-items:center;gap:6px;font-size:18px}
+.activity strong{min-width:68px;color:#15544b;text-align:right;font-size:18px}
+.activity small{justify-self:end;font-size:15px}
+.meter{height:11px;grid-column:1/-1;background:#bb8861;border:2px solid #794628}
+.meter i{display:block;background:#34ad86;height:100%}
+.watch{position:absolute;left:22px;bottom:23px;padding:9px 15px;display:flex;align-items:center;gap:16px;font-size:17px}
+.watch span{border-left:2px solid #9b653c;height:24px}
+.undo{width:100%;margin-top:12px}
+.veil{position:absolute;inset:0;background:#14212ab0;display:grid;place-items:center;z-index:4}
+.veil .inlineField{position:relative;width:508px;left:auto;top:auto;padding:27px 33px;box-shadow:inset 0 0 0 4px #d89244,0 7px #30181088}
+.inlineField h2{font-size:25px;margin-bottom:15px}
+.inlineField h2 .close{margin-left:auto}
+.numberline{display:flex;align-items:center;gap:10px;font-size:18px}
+.numberline input{width:118px;margin:0 0 0 auto;text-align:right;color:#1b5444;background:#fffbde;border:3px solid #775133;border-radius:5px;font:bold 26px G;padding:9px}
+.inlineField .values{background:#c3e4bf;margin:12px 0}
+.numpad,.padFoot{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.numpad button{height:61px;font-size:22px;font-weight:bold;box-shadow:inset 0 2px #fff8c1,inset 0 -4px #d99543}
+.numpad button:nth-child(10),.numpad button:last-child{font-size:17px;background:#e3b285}
+.padFoot{grid-template-columns:1fr 2fr;margin-top:17px}
+.padFoot button:disabled{background:#786553}
+.shiftControls button:focus-visible,.watch button:focus-visible{outline-color:#ffe461}
+#list .recent{border-color:#ad9162}
+#ui button:not(:disabled){cursor:url(../art/shop-hand.svg) 12 3,pointer}
+#ui button:active:not(:disabled){filter:brightness(.93)}
+#ui .entry.hot:after{font-size:14px;line-height:19px;padding:0 3px}
+#ui .entry.hot .row strong{padding-right:12px}
+#ui .keybar.tips{cursor:default}
+#ui .button:disabled{opacity:.86}
+.watch button{padding:4px}
+#view{touch-action:manipulation}

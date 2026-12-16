@@ -2,7 +2,7 @@
 // Pure rules: no DOM. step.ts calls these in the order the GDD gives for one tick:
 // direct pickup and finished work first, then dock entry → periodic sale → workers' loads.
 
-import { GOAL_BRICKS, PRICE, saltTenths } from './data';
+import { GOAL_BRICKS, PRICE, saltPay } from './data';
 import { DOCK } from './map';
 import { isDone, MARKED } from './post';
 import { DX, DY, T, type Player, type SimState, type World } from './types';
@@ -154,6 +154,8 @@ export const newRake = (): RakeState => ({
 // ── the saved state ──
 
 export interface MarketState {
+  /** Tenths of a won left over from selling salt at a fractional price, shared by the archipelago (GDD 39). */
+  carry: number;
   /** The first dock sale is done: U opens the field shop anywhere (GDD 37). */
   opened: boolean;
   /** Periodic sale tier, 0 before it is bought. Shared. */
@@ -170,17 +172,15 @@ export interface MarketState {
   hist: Record<Source, number[]>;
   /** Tiles that already took 돌기촉's first-hit bonus, kept until they break. */
   marked: number[];
-  /** Tenths of a won left over from salt sales, shared, paid with the next salt sale (GDD 11: 소수 금액 이월). */
-  carry: number;
 }
 
 const emptyHist = () => ({ dock: new Array<number>(60).fill(0), sale: new Array<number>(60).fill(0), crew: new Array<number>(60).fill(0), ship: new Array<number>(60).fill(0) });
 
 export function newMarket(): MarketState {
   return {
-    opened: false, sale: 0, workers: [], nextWorker: 1, area: null, dry: false,
+    opened: false, carry: 0, sale: 0, workers: [], nextWorker: 1, area: null, dry: false,
     mods: { rush: 0, crush: 0, prism: 0, echo: 0 },
-    ledger: { dock: 0, sale: 0, crew: 0, ship: 0 }, hist: emptyHist(), marked: [], carry: 0,
+    ledger: { dock: 0, sale: 0, crew: 0, ship: 0 }, hist: emptyHist(), marked: [],
   };
 }
 
@@ -204,8 +204,7 @@ export function normalizeMarket(s: SimState) {
   for (const k of SOURCES) if (Array.isArray(hist[k]) && hist[k]!.length === 60) merged.hist[k] = hist[k]!;
   if (!Array.isArray(merged.workers)) merged.workers = [];
   if (!Array.isArray(merged.marked)) merged.marked = [];
-  // Older saves start with nothing carried (GDD 11).
-  merged.carry = Number.isInteger(merged.carry) && merged.carry >= 0 && merged.carry < 10 ? merged.carry : 0;
+  if (typeof merged.carry !== 'number' || !(merged.carry >= 0)) merged.carry = 0;
   // Only a save from before the field shop is opened this way; a current one keeps what it says.
   if (!s.market && (s.stats.earned > 0 || Object.values(s.upgrades).some((l) => l > 0))) merged.opened = true;
   // Targets are worked out again on return (GDD 37).
@@ -255,42 +254,26 @@ export function clearSecond(s: SimState) {
 
 // ── selling ──
 
-/**
- * What n salt pay at a 소금 단가 level: whole won of n × (20 + 2 × level) tenths plus the shared carry,
- * and the tenths left for the next salt sale (GDD 11). Quotes use it without moving the carry.
- */
-export function saltPay(s: SimState, n: number, level = s.upgrades.value) {
-  const tenths = n * saltTenths(level) + s.market.carry;
-  return { amount: Math.floor(tenths / 10), carry: tenths % 10 };
-}
-
-/** Settle n salt: the price in force for this tick, and the carry moves on. */
-export function paySalt(w: World, n: number): number {
-  if (n <= 0) return 0;
-  const q = saltPay(w.s, n, w.priced ?? w.s.upgrades.value);
-  w.s.market.carry = q.carry;
-  return q.amount;
-}
-
 /** Salt this player can sell now: the bag less what they keep back. Nothing is reserved yet (GDD 37). */
 export const sellableSalt = (p: Player) => Math.max(0, p.inv.salt - p.sell.keep);
 
 /**
  * What walking into the sale zone would do (GDD 37): bricks go to the public delivery first and the rest sell
- * at 6, sellable salt at the 소금 단가 with the carry (GDD 11), from the bag and the shared recovery box.
+ * at 6, sellable salt at 2, from the bag and the shared recovery box.
  */
-export function dockQuote(s: SimState, p: Player, level = s.upgrades.value) {
+export function dockQuote(s: SimState, p: Player) {
   const salt = sellableSalt(p) + s.recovery.salt;
   const bricks = p.inv.brick + s.recovery.brick;
   const give = Math.min(bricks, Math.max(0, GOAL_BRICKS - s.stats.delivered));
   const brick = bricks - give;
-  return { salt, brick, give, amount: (salt ? saltPay(s, salt, level).amount : 0) + brick * PRICE.brick };
+  // The quote uses the same carry as the real sale but never writes it (GDD 39).
+  return { salt, brick, give, amount: saltPay(s.upgrades, salt, s.market.carry).won + brick * PRICE.brick };
 }
 
 /** Stepping into the sale zone from outside: one settlement, no window (GDD 37). */
 export function dockEntry(w: World, p: Player) {
   const { s } = w;
-  const q = dockQuote(s, p, w.priced);
+  const q = dockQuote(s, p);
   if (q.give) {
     // From the bag first, then the box.
     const fromBag = Math.min(p.inv.brick, q.give);
@@ -304,7 +287,8 @@ export function dockEntry(w: World, p: Player) {
   p.inv.brick = 0;
   s.recovery.salt = 0;
   s.recovery.brick = 0;
-  paySalt(w, q.salt); // the same amount the quote gave; this moves the carry on
+  const pay = saltPay(s.upgrades, q.salt, s.market.carry);
+  s.market.carry = pay.carry;
   earn(s, 'dock', q.amount);
   // An empty bag passes quietly (GDD 37).
   if (q.amount > 0 || q.give > 0) w.events.push({ type: 'sale', amount: q.amount, auto: false, source: 'dock', salt: q.salt, brick: q.brick, gave: q.give, pid: p.id });
@@ -314,7 +298,7 @@ export function dockEntry(w: World, p: Player) {
   }
 }
 
-/** Periodic sale: every period, the sellable salt in this player's bag, anywhere, at the 소금 단가 (GDD 11, 37). */
+/** Periodic sale: every period, the sellable salt in this player's bag, anywhere, at 2 each (GDD 37). */
 function periodic(w: World, p: Player, dt: number) {
   const { s } = w;
   const tier = s.market.sale;
@@ -326,19 +310,18 @@ function periodic(w: World, p: Player, dt: number) {
   const n = sellableSalt(p);
   if (!n) return; // an empty settlement passes quietly
   p.inv.salt -= n;
-  const amount = paySalt(w, n);
-  earn(s, 'sale', amount);
-  w.events.push({ type: 'sale', amount, auto: true, source: 'sale', salt: n, pid: p.id });
+  const pay = saltPay(s.upgrades, n, s.market.carry);
+  s.market.carry = pay.carry;
+  earn(s, 'sale', pay.won);
+  w.events.push({ type: 'sale', amount: pay.won, auto: true, source: 'sale', salt: n, pid: p.id });
 }
 
 /** Dock entry, then the periodic sale, for every player (GDD 37 order). Workers sell in workersTick. */
 export function salesTick(w: World, dt: number) {
   for (const p of w.s.players) {
     const inside = inSaleZone(p);
-    // A fast walker who crossed the zone inside one tick still sells (GDD 11: 장화).
-    if ((inside || p.swept) && !p.inDock) dockEntry(w, p);
+    if (inside && !p.inDock) dockEntry(w, p);
     p.inDock = inside;
-    p.swept = false;
     periodic(w, p, dt);
   }
 }
@@ -498,6 +481,24 @@ export function setArea(w: World, a: Area) {
   w.events.push({ type: 'area', tiles: areaInfo(s, s.market.area).dig });
 }
 
+/** 자동으로 전환: the area limit is lifted and the diggers look for the nearest salt again (GDD 37). */
+export function clearArea(w: World) {
+  const { s } = w;
+  if (!s.market.area) return false;
+  s.market.area = null;
+  s.market.dry = false;
+  for (const wk of s.market.workers) {
+    wk.think = 0;
+    if (wk.task === 'dig') {
+      wk.task = 'none';
+      wk.goal = -1;
+      wk.path = [];
+    }
+  }
+  w.events.push({ type: 'areaAuto' });
+  return true;
+}
+
 export interface WorkerEnv {
   walkable: (x: number, y: number) => boolean;
   /** Break a salt tile the worker finished: map, water and goal counts, no player rewards. */
@@ -541,7 +542,9 @@ const dropAt = (s: SimState, k: number) => s.drops.find((d) => d.y * s.w + d.x =
 function sellLoad(w: World, wk: Worker) {
   const { s } = w;
   if (!wk.load) return;
-  const amount = paySalt(w, wk.load);
+  const pay = saltPay(s.upgrades, wk.load, s.market.carry);
+  s.market.carry = pay.carry;
+  const amount = pay.won;
   earn(s, 'crew', amount);
   w.events.push({ type: 'sale', amount, auto: true, source: 'crew', salt: wk.load, worker: wk.id });
   wk.load = 0;
@@ -576,15 +579,17 @@ function choose(w: World, wk: Worker, env: WorkerEnv) {
       }
     }
   }
-  // Dig: the nearest free salt tile in the area, from a walkable tile beside it.
-  if ((wk.role === 'dig' || wk.role === 'mixed') && m.area) {
+  // Dig: the nearest free salt tile reachable on foot, from a walkable tile beside it. Without a chosen area the
+  // search has no distance limit; with one it stays inside until that is used up (GDD 37 자동 탐색 · 구역 지정).
+  if (wk.role === 'dig' || wk.role === 'mixed') {
     const a = m.area;
     let goal = -1;
     const path = bfs(s, env, fx, fy, (_k, x, y) => {
       for (let d = 0; d < 4; d++) {
         const nx = x + DX[d];
         const ny = y + DY[d];
-        if (nx < a.x || ny < a.y || nx >= a.x + a.w || ny >= a.y + a.h) continue;
+        if (nx < 0 || ny < 0 || nx >= s.w || ny >= s.h) continue;
+        if (a && (nx < a.x || ny < a.y || nx >= a.x + a.w || ny >= a.y + a.h)) continue;
         const nk = ny * s.w + nx;
         if (s.tile[nk] === T.Salt && !taken.has(nk) && !protectedTile(s, nx, ny)) {
           goal = nk;
@@ -599,7 +604,8 @@ function choose(w: World, wk: Worker, env: WorkerEnv) {
       wk.path = path;
       return;
     }
-    if (!areaInfo(s, a).dig && !m.dry) {
+    // Only a chosen area runs dry, and it is told once; auto-search just waits for salt or a path (GDD 37).
+    if (a && !areaInfo(s, a).dig && !m.dry) {
       m.dry = true;
       w.events.push({ type: 'areaDry' });
     }

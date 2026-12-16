@@ -29,7 +29,7 @@ const ISLANDS: Rect[] = [
 ];
 const SPRINGS: [number, number][] = [
   [17, 15],
-  [52, 12],
+  [51, 12],
 ];
 
 /**

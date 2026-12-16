@@ -1,9 +1,9 @@
 import {
-  BUILD, buildCost, UPGRADES, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
-  saltTenths, upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
+  BUILD, buildCost, UPGRADES, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, saltPay, saltTenths, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
+  upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
-import { inSaleZone, newMarket, newRake, newSell, normalizeMarket, rushBonus, SALE_TIERS, saltPay } from './market';
+import { inSaleZone, newMarket, newRake, newSell, normalizeMarket, rushBonus, SALE_TIERS } from './market';
 import { newPost, normalizePost, postProps } from './post';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
 
@@ -52,8 +52,7 @@ export function createWorld(s: SimState = createState()): World {
   // Older saves: upgrades added later start at level 0, and there was no salt on the ground.
   const u = (s.upgrades ?? {}) as Partial<SimState['upgrades']>;
   s.upgrades = noUpgrades();
-  // A level is never above its max, whatever a save says (GDD 11: 강화 횟수 제한).
-  for (const k of UPGRADE_ORDER) if (typeof u[k] === 'number') s.upgrades[k] = Math.max(0, Math.min(UPGRADES[k].max, Math.floor(u[k])));
+  for (const k of UPGRADE_ORDER) if (typeof u[k] === 'number') s.upgrades[k] = u[k];
   if (!Array.isArray(s.drops)) s.drops = [];
   for (const p of s.players) {
     const old = p as Player & { hitTimer?: number; hitTile?: number };
@@ -295,11 +294,9 @@ export function goalStep(w: World, p: Player): GoalStep | null {
   const cost = key === 'sale' ? SALE_TIERS[0].cost : upgradeCost(key, s.upgrades[key]);
   const name = key === 'sale' ? '정기 판매 1단계' : `${UPGRADES[key].name} ${s.upgrades[key] + 1}단계`;
   if (s.money >= cost) return { stage: 'buy', key, name, cost, have: s.money, need: cost };
-  const salt = p.inv.salt + s.recovery.salt;
-  const worth = saltPay(s, salt).amount + (p.inv.brick + s.recovery.brick) * PRICE.brick;
+  const worth = saltPay(s.upgrades, p.inv.salt + s.recovery.salt, s.market.carry).won + (p.inv.brick + s.recovery.brick) * PRICE.brick;
   if (s.money + worth >= cost) return { stage: 'sell', key, name, cost, have: worth, need: cost - s.money };
-  // Salt to collect at today's 소금 단가, counting the carried tenths (GDD 11).
-  const need = Math.max(1, Math.ceil(((cost - s.money) * 10 - s.market.carry) / saltTenths(s.upgrades.value)));
+  const need = Math.ceil(((cost - s.money) * 10) / saltTenths(s.upgrades));
   return { stage: 'collect', key, name, cost, have: Math.min(p.inv.salt + s.recovery.salt, need), need };
 }
 
