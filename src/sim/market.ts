@@ -320,8 +320,10 @@ function periodic(w: World, p: Player, dt: number) {
 export function salesTick(w: World, dt: number) {
   for (const p of w.s.players) {
     const inside = inSaleZone(p);
-    if (inside && !p.inDock) dockEntry(w, p);
+    // A walk that crossed the zone inside one tick still counts as stepping in (GDD 11).
+    if ((inside || p.swept) && !p.inDock) dockEntry(w, p);
     p.inDock = inside;
+    p.swept = false;
     periodic(w, p, dt);
   }
 }

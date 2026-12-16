@@ -1,5 +1,5 @@
 import {
-  absorbRadius, BUILD, FLOW_GAP, FLOW_INTERVAL, FLOW_SPEED, GOAL_BRICKS, GOAL_REMOVE, INTAKE_CAP, INTAKE_TIME,
+  absorbRadius, BASE_SPEED, BUILD, FLOW_GAP, FLOW_INTERVAL, FLOW_SPEED, GOAL_BRICKS, GOAL_REMOVE, INTAKE_CAP, INTAKE_TIME,
   PRESS_OUT_CAP, PRESS_TIME, PRICE, reachOf, scrapeWidth, SHIP_TIME, TICK, UPGRADES, upgradeCost, upgradeLock, yieldPerTile,
   type BuildKind, type Item, type UpgradeKey,
 } from './data';
@@ -272,13 +272,32 @@ function movePlayer(w: World, p: Player, dt: number) {
       if (!(DX[p.face] === mx || DY[p.face] === my)) p.face = mx > 0 ? 1 : 3;
     } else p.face = (mx > 0 ? 1 : mx < 0 ? 3 : my > 0 ? 2 : 0) as Dir;
     const len = Math.hypot(mx, my);
-    const v = (speedOf(w.s) * dt) / len;
+    const v = (paceOf(w, p) * dt) / len;
     mx *= v;
     my *= v;
     const walk = walkFor(w, p);
-    if (boxFree(walk, p.x + mx, p.y)) p.x += mx;
-    if (boxFree(walk, p.x, p.y + my)) p.y += my;
+    // In steps of at most a quarter tile, so fast boots neither skip a wall nor the sale zone (GDD 11).
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(mx), Math.abs(my)) / 0.25));
+    for (let i = 0; i < n; i++) {
+      if (boxFree(walk, p.x + mx / n, p.y)) p.x += mx / n;
+      if (boxFree(walk, p.x, p.y + my / n)) p.y += my / n;
+      if (inSaleZone(p)) p.swept = true;
+    }
   }
+}
+
+/** Boots speed up walking, on the harbour and the island; the raft on open water keeps the base pace (GDD 11). */
+function paceOf(w: World, p: Player): number {
+  const { s } = w;
+  if (p.at === 'main') {
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.y);
+    if (inBounds(s, x, y)) {
+      const k = idx(s, x, y);
+      if (isWaterType(s.tile[k]) && !w.d.occ[k]) return BASE_SPEED;
+    }
+  }
+  return speedOf(s);
 }
 
 /**
@@ -318,18 +337,18 @@ function flood(w: World, x: number, y: number): boolean {
  * the player turns away or someone else carries on (GDD 9). A tile breaks once, when it reaches its hardness.
  * One interval of scraping is one direct hit however many tiles it touches; the rake mods count those (GDD 38).
  */
+/** The first time the bag fills, tell that player once; room again re-arms it (GDD 9). `stuck` only marks "told". */
+function fullNotice(w: World, p: Player) {
+  const full = invTotal(p.inv) >= capacity(w.s);
+  if (full && !p.stuck) w.events.push({ type: 'full', pid: p.id });
+  p.stuck = full;
+}
+
 function scrape(w: World, p: Player, dt: number) {
   const { s } = w;
   const targets = p.scraping ? scrapeTargets(w, p) : [];
-  if (!targets.length) {
-    if (invTotal(p.inv) < capacity(s)) p.stuck = false; // moving between tiles must not repeat the notice
-    return;
-  }
+  if (!targets.length) return;
   // A full bag does not stop scraping (GDD 9): the overflow goes to the recovery box or stays on the tile.
-  // `stuck` only marks "full" so the notice is sent once per fill-up.
-  const full = invTotal(p.inv) >= capacity(s);
-  if (full && !p.stuck) w.events.push({ type: 'full' });
-  p.stuck = full;
   const r = p.rake;
   const gain = dt / hitTime(s, p);
   // Damage on top of the steady scrape this tick, per tile; `carried` is 쐐기's stored damage, never carried again.
@@ -726,6 +745,7 @@ export function step(w: World, commands: Command[] = []) {
   // Direct pickups first, then the dock, the periodic sale and the workers (GDD 37 order).
   salesTick(w, dt);
   workersTick(w, dt, { walkable: (x, y) => walkable(w, x, y), breakTile: (k) => workerBreak(w, k) });
+  for (const p of s.players) fullNotice(w, p); // after the sales: a bag emptied by a sale re-arms the notice (GDD 9)
   postTick(w, dt);
   if (w.dirty) rebuild(w);
   updatePower(w);

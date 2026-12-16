@@ -2,7 +2,7 @@
 
 import {
   absorbRadius, HIT_TIME, hitInterval, PRICE, reachOf, saltPay, saltTenths, scrapeWidth, UPGRADE_ORDER, UPGRADE_STAT, UPGRADES, upgradeCost, upgradeLock, upgradeStat,
-  yieldPerTile, type UpgradeKey,
+  walkSpeed, yieldPerTile, type UpgradeKey,
 } from '../sim/data';
 import {
   AREA_MAX, hireCost, KEEP_PRESETS, MOD_COST, MOD_LINES, MODS, ROLE_INFO, ROLES, roleCount, SALE_TIERS, salePeriod, sellableSalt, WORKER_MAX,
@@ -252,16 +252,41 @@ function costButton(w: World, cost: number, what: string, focused: boolean, it =
   return button(`${won(cost)}에 ${what}`, true, focused, '', it);
 }
 
+/** Pips for a level out of its limit: bought ones filled, the next one lit (boards 51, 53). */
+const tierLine = (limit: number, level: number) =>
+  `<div class="tierline">${Array.from({ length: limit }, (_, i) => `<i class="${i < level ? 'done' : i === level ? 'next' : ''}"></i>`).join('')}</div>`;
+
+/** 소금 단가 and 장화 show their effect as a before → after number and the full ladder of levels (boards 51, 52). */
+function ladder(w: World, k: 'value' | 'boots', lv: number, max: boolean): string {
+  const cap = UPGRADES[k].max;
+  const at = (n: number) => ({ ...w.s.upgrades, [k]: n });
+  // Examples start with nothing carried (board 51).
+  const forty = (n: number) => won(Math.floor((40 * saltTenths(at(n))) / 10));
+  const walk = (n: number) => `${(24 / walkSpeed(at(n))).toFixed(2)}초`;
+  const show = k === 'value' ? forty : walk;
+  const pair = max ? show(lv) : `${show(lv)} → ${show(lv + 1)}`;
+  const steps = Array.from({ length: cap + 1 }, (_, n) => {
+    const v = k === 'value' ? unitWon(at(n)) : `${walkSpeed(at(n)).toFixed(1)}칸`;
+    return `<div class="${n === lv ? 'now' : n === lv + 1 ? 'soon' : ''}"><small>${n ? `${n}단계` : '기본'}</small><b>${v}</b></div>`;
+  }).join('');
+  return `<div class="showcase ${k === 'value' ? 'gold' : 'wind'}">${art(UP_ART[k])}<div><small>${k === 'value' ? '소금 40개 판매' : '평지 24칸 이동'}</small><b>${pair}</b></div></div>
+    <div class="steps">${steps}</div>`;
+}
+
 function upTab(w: World, st: ShopState): string {
   const { s } = w;
   const sel = st.sel;
-  let banner = '';
-  if (st.sale && (st.sale.amount || st.sale.gave)) {
+  const done = UPGRADE_ORDER.filter((k) => s.upgrades[k] >= UPGRADES[k].max).length;
+  let strip: string;
+  if (st.from === 'dock' && st.sale && (st.sale.amount || st.sale.gave)) {
+    // The dock shop right after a walk in: what it paid (board 39). Otherwise the count of finished upgrades (board 51).
     const parts: string[] = [];
     if (st.sale.salt) parts.push(`소금 ${st.sale.salt}개 × ${unitWon(s.upgrades)}`);
     if (st.sale.brick) parts.push(`벽돌 ${st.sale.brick}장 × ${PRICE.brick}원`);
     if (st.sale.gave) parts.push(`벽돌 ${st.sale.gave}장 공공 납품`);
-    banner = `<div class="sold"><img src="icons/coin.svg" alt=""><b>부두 판매　+${won(st.sale.amount)}</b><small>${parts.join(' · ')}</small></div>`;
+    strip = `<div class="sold"><img src="icons/coin.svg" alt=""><b>부두 판매　+${won(st.sale.amount)}</b><small>${parts.join(' · ')}</small></div>`;
+  } else {
+    strip = `<div class="sold"><img src="icons/gear.svg" alt=""><b>강화 완료　${done} / ${UPGRADE_ORDER.length}종</b><small>공용 · 항목별 횟수 제한</small></div>`;
   }
   const cards = UPGRADE_ORDER.map((k, i) => {
     const d = UPGRADES[k];
@@ -269,8 +294,10 @@ function upTab(w: World, st: ShopState): string {
     const max = lv >= d.max;
     const lock = upgradeLock(s.upgrades, k);
     const cost = upgradeCost(k, lv);
-    const sub = `${lv} / ${d.max}${lock ? ' · 잠김' : ''}`;
-    return `<div data-it="${k}" class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}">${i === sel ? '<em class="tick">✓</em>' : ''}${art(UP_ART[k])}<span><b>${d.name}</b><small>${sub}</small></span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b></div>`;
+    const price = max ? '✓ 최대' : lock ? '잠김' : won(cost);
+    const cls = [i === sel ? 'on' : '', max ? 'max' : '', lock ? 'off' : ''].join(' ');
+    return `<div data-it="${k}" class="${cls}"><span class="name">${art(UP_ART[k])}<b>${d.name}</b></span>${tierLine(d.max, lv)}
+      <span class="foot"><small>${lv} / ${d.max}</small><b class="price ${max || lock || s.money >= cost ? '' : 'poor'}">${price}</b></span></div>`;
   }).join('');
   const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
   const d = UPGRADES[k];
@@ -281,15 +308,17 @@ function upTab(w: World, st: ShopState): string {
   const next = max ? lv : lv + 1;
   const now = upgradeStat(k, s.upgrades, lv);
   const change = max ? now : statChange(now, upgradeStat(k, s.upgrades, next));
-  const pic = preview(w, k, next) || art(UP_ART[k], 'big');
+  const pic = k === 'value' || k === 'boots' ? ladder(w, k, lv, max) : `<div class="art">${preview(w, k, next) || art(UP_ART[k], 'big')}</div>`;
   let btn: string;
-  if (max) btn = button(`${d.name} · 최대 단계`, false, true, '', k);
-  else if (lock) btn = button(`${lock}`, false, true, '', k);
+  // At the limit the price gives way to a finished mark and nothing can be charged (GDD 11, board 53).
+  if (max) btn = `<div class="btn capped sel" data-it="${k}" data-act="1">✓　최대 단계 도달</div>`;
+  else if (lock) btn = button(`${UPGRADES[d.needs!].name} 필요`, false, true, '', k);
   else btn = costButton(w, cost, '구입', true, k);
-  return `<div class="ups2"><div class="left">${banner}<div class="cards ${banner ? '' : 'tall'}">${cards}</div></div>
-    <div class="panel detail"><h3>${d.name}<span class="pill">${max ? '최대' : `${next}단계`}</span></h3><div class="art">${pic}</div>
+  const money = max ? kv('남은 강화 횟수', '0회') : lock ? kv('구입 후 잔액', '-') : s.money >= cost ? kv('구입 후 잔액', won(s.money - cost)) : kv('부족 금액', won(cost - s.money));
+  return `<div class="ups3"><div class="left">${strip}<div class="cards">${cards}</div></div>
+    <div class="panel detail"><h3>${d.name}　${lv} / ${d.max}<span class="pill">${max ? '강화 완료' : `${d.max - lv}회 남음`}</span></h3>${pic}
     <p>${lock ? `${lock}.` : UP_DESC[k]}</p>
-    <div class="rows">${kv(UPGRADE_STAT[k], change, 'go')}${kv('구입 후 잔액', max || lock ? '-' : s.money >= cost ? won(s.money - cost) : '-')}</div>
+    <div class="rows">${kv(UPGRADE_STAT[k], change, 'go')}${money}</div>
     ${btn}</div></div>`;
 }
 

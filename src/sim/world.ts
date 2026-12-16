@@ -52,7 +52,7 @@ export function createWorld(s: SimState = createState()): World {
   // Older saves: upgrades added later start at level 0, and there was no salt on the ground.
   const u = (s.upgrades ?? {}) as Partial<SimState['upgrades']>;
   s.upgrades = noUpgrades();
-  for (const k of UPGRADE_ORDER) if (typeof u[k] === 'number') s.upgrades[k] = u[k];
+  for (const k of UPGRADE_ORDER) if (typeof u[k] === 'number') s.upgrades[k] = Math.max(0, Math.min(UPGRADES[k].max, Math.floor(u[k])));
   if (!Array.isArray(s.drops)) s.drops = [];
   for (const p of s.players) {
     const old = p as Player & { hitTimer?: number; hitTile?: number };

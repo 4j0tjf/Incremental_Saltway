@@ -472,7 +472,6 @@ export function sail(w: World, p: Player, to: 'main' | 'tide', home: { x: number
   p.face = to === 'tide' ? 0 : 1;
   p.moveX = p.moveY = 0;
   p.scraping = false;
-  p.stuck = false;
   w.events.push({ type: 'sail', pid: p.id, to });
 }
 

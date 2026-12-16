@@ -267,6 +267,7 @@ function handleEvents() {
       }
       case 'full': {
         // GDD 9: the bag is full but scraping goes on; say it once (GDD 37 hints at what to do about it).
+        if (e.pid !== PID) break;
         const cap = capacity(world.s);
         const text = !world.s.market.opened ? '부두의 동전 무늬 칸에 들어가면 바로 팔려요.'
           : !world.s.market.sale ? 'U → 자동 판매에서 정기 판매를 사면 어디서든 팔려요.'

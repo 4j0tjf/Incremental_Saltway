@@ -34,6 +34,8 @@ export interface Player {
   track: number;
   /** Feet were inside the dock's sale zone last tick: only stepping in from outside sells (GDD 37). */
   inDock: boolean;
+  /** Passed through the sale zone during this tick's walk, even if it ended outside: fast boots must not skip it (not saved). */
+  swept?: boolean;
   /** Periodic sale, personal: switched on, salt kept back, seconds to the next sale (GDD 37). */
   sell: { on: boolean; keep: number; left: number };
   /** The rake mod line this player has on, or null (GDD 38). */
@@ -154,7 +156,7 @@ export type GameEvent =
   | { type: 'absorb'; n: number }
   | { type: 'width'; narrow: boolean; width: number }
   | { type: 'water'; k: number }
-  | { type: 'full' }
+  | { type: 'full'; pid: number }
   | { type: 'overflow'; n: number; pid: number }
   | { type: 'sale'; amount: number; auto: boolean; source: Source; salt?: number; brick?: number; gave?: number; pid?: number; worker?: number }
   | { type: 'firstSale' }
