@@ -1,6 +1,6 @@
-import { BUILD, HIT_TIME, ITEM_NAME, type BuildKind } from '../sim/data';
-import { targetTile } from '../sim/step';
-import { T, type Building, type Decor, type Dir, type Player, type World } from '../sim/types';
+import { BUILD, hitInterval, ITEM_NAME, TICK, type BuildKind } from '../sim/data';
+import { scrapeTargets } from '../sim/step';
+import { type Building, type Decor, type Dir, type Player, type World } from '../sim/types';
 import { idx, isWaterType, traceSegment, type InteractTarget } from '../sim/world';
 import { lookAt } from './look';
 import {
@@ -78,6 +78,8 @@ const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   camX = 0;
+  /** Share of the way to the next tick, for drawing between simulation steps. */
+  private alpha = 0;
   camY = 0;
   private bits: Bit[] = [];
   private puffs: Puff[] = [];
@@ -132,17 +134,16 @@ export class Renderer {
     if (this.camY < 0) this.drawForest(s, x0, x1, Math.floor(this.camY / TILE), time);
 
     // 1. Ground layer; crystals after it so the next row cannot cover them.
-    // A tile being scraped shows the hit in progress, so its crack widens while F is held (board 08).
-    const hitting = new Map<number, number>();
-    for (const p of s.players) if (p.hitTile >= 0) hitting.set(p.hitTile, p.hitTimer / HIT_TIME);
+    // Each salt tile keeps its own progress, so its crack stays as wide as it was left (board 08, GDD 9).
     const crystals: number[] = [];
+    const partial: number[] = [];
+    this.alpha = alpha;
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const l = lookAt(s, x, y);
-        const hit = hitting.get(y * s.w + x);
-        if (hit !== undefined && l.hardness) l.damage = (s.dmg[y * s.w + x] + hit) / l.hardness;
         drawTile(ctx, l, x * TILE, y * TILE, time);
         if (l.crystal) crystals.push(x, y);
+        if (l.damage > 0) partial.push(y * s.w + x);
       }
     }
     for (let i = 0; i < crystals.length; i += 2) drawCrystal(ctx, crystals[i] * TILE, crystals[i + 1] * TILE);
@@ -156,8 +157,9 @@ export class Renderer {
       } else if (view.building) drawBuilding(ctx, b, b.x * TILE, b.y * TILE, this.icons, time, true);
     }
 
-    // 3. Cargo on the canals.
+    // 3. Cargo on the canals, and salt that broke out beyond the absorb radius.
     this.drawFlows(w, alpha, time);
+    this.drawDrops(w, time);
 
     // 4. Standing objects, sorted by the row their feet stand on (principle 2).
     const objs: Obj[] = [];
@@ -203,7 +205,7 @@ export class Renderer {
     }
     if (view.cursor) this.drawBuildPreview(w, view.cursor, x0, x1, y0, y1);
     else if (view.play) {
-      this.drawTarget(w);
+      this.drawTarget(w, partial, view.me);
       if (view.interact) this.drawPrompt(view.interact);
     }
     if (view.mark && view.mark.until > time) this.drawMark(w, view.mark.id, time);
@@ -275,7 +277,14 @@ export class Renderer {
     const onDock = w.d.occ[k] && w.d.byId.get(w.d.occ[k])?.kind === 'dock';
     const onWater = isWaterType(s.tile[k]) && !onDock;
     const slot = (o.p.id - 1) % 4;
-    const scrape = o.p.hitTile >= 0 ? o.p.hitTimer : -1;
+    // The swing follows the centre tile's progress: the rake lands as each hit completes,
+    // so a faster rake swings faster and a resumed tile picks up mid-swing (GDD 24).
+    let scrape = -1;
+    const targets = o.p.scraping && !o.p.stuck ? scrapeTargets(w, o.p) : [];
+    if (targets.length) {
+      const d = s.dmg[targets[0].k] + this.alpha * (TICK / hitInterval(s.upgrades));
+      scrape = d - Math.floor(d);
+    }
     drawPlayer(this.ctx, Math.round(o.px), Math.round(o.py), o.p.face, onWater, !!(o.p.moveX || o.p.moveY), scrape, time, me, PLAYER_COLORS[slot], slot);
   }
 
@@ -305,36 +314,69 @@ export class Renderer {
     }
   }
 
-  private drawTarget(w: World) {
+  /**
+   * Corners on every tile the rake reaches, each with its own gauge; other started tiles keep a small bar
+   * so a left-off tile is easy to find again (board 02, GDD 24 "채집 게이지 표시").
+   */
+  private drawTarget(w: World, partial: number[], me: number) {
     const { ctx } = this;
     const { s } = w;
-    const p = s.players[0];
-    const t = targetTile(w, p);
-    if (!t) return;
-    const k = idx(s, t.x, t.y);
-    if (s.tile[k] !== T.Salt) return;
-    const x = t.x * TILE;
-    const y = t.y * TILE;
-    ctx.strokeStyle = '#FFB647';
-    ctx.lineWidth = 3;
-    const c = 9;
-    for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + TILE, y, -1, 1], [x, y + TILE, 1, -1], [x + TILE, y + TILE, -1, -1]]) {
-      ctx.beginPath();
-      ctx.moveTo(cx, cy + dy * c);
-      ctx.lineTo(cx, cy);
-      ctx.lineTo(cx + dx * c, cy);
-      ctx.stroke();
-    }
-    const hard = s.hard[k];
-    const done = s.dmg[k] + (p.hitTile === k ? p.hitTimer / HIT_TIME : 0);
-    if (done > 0) {
+    const p = s.players.find((o) => o.id === me) ?? s.players[0];
+    const targets = scrapeTargets(w, p);
+    const on = new Set(targets.map((t) => t.k));
+    for (const k of partial) {
+      if (on.has(k)) continue;
+      const x = (k % s.w) * TILE;
+      const y = Math.floor(k / s.w) * TILE;
       ctx.fillStyle = '#482418';
-      ctx.fillRect(x + 2, y - 8, TILE - 4, 6);
+      ctx.fillRect(x + 6, y - 5, TILE - 12, 4);
       ctx.fillStyle = '#FFB647';
-      ctx.fillRect(x + 3, y - 7, (TILE - 6) * Math.min(1, done / hard), 4);
-    } else if (p.hitTile < 0 && s.stats.removed < 30) {
-      // First minutes only: say how scraping works, up and to the right of the marked tile (board 02).
-      label(ctx, x + TILE + 66, y + 2, 'F', '길게 눌러 긁기');
+      ctx.fillRect(x + 7, y - 4, (TILE - 14) * Math.min(1, s.dmg[k] / s.hard[k]), 2);
+    }
+    for (const t of targets) {
+      const x = t.x * TILE;
+      const y = t.y * TILE;
+      ctx.strokeStyle = '#FFB647';
+      ctx.lineWidth = t.centre ? 3 : 2;
+      const c = t.centre ? 9 : 7;
+      for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + TILE, y, -1, 1], [x, y + TILE, 1, -1], [x + TILE, y + TILE, -1, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + dy * c);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx + dx * c, cy);
+        ctx.stroke();
+      }
+      const done = s.dmg[t.k] / s.hard[t.k];
+      if (done > 0 || p.scraping) {
+        ctx.fillStyle = '#482418';
+        ctx.fillRect(x + 2, y - 8, TILE - 4, 6);
+        ctx.fillStyle = '#FFB647';
+        ctx.fillRect(x + 3, y - 7, (TILE - 6) * Math.min(1, done), 4);
+      }
+    }
+    const c = targets[0];
+    if (!c || p.scraping) return;
+    // Up and to the right of the centre tile (board 02): carry on where it was left, or how to start.
+    if (s.dmg[c.k] > 0) label(ctx, c.x * TILE + TILE + 66, c.y * TILE - 8, 'F', '이어서 긁기');
+    else if (s.stats.removed < 30) label(ctx, c.x * TILE + TILE + 66, c.y * TILE + 2, 'F', '길게 눌러 긁기');
+  }
+
+  /** Salt lying on a tile: up to three pieces, with a count when there are more (placeholder until the #7 sheet). */
+  private drawDrops(w: World, time: number) {
+    const { ctx } = this;
+    for (const d of w.s.drops) {
+      const cx = d.x * TILE + 16;
+      const cy = d.y * TILE + 18;
+      const n = Math.min(3, d.n);
+      for (let i = 0; i < n; i++) drawItem(ctx, 'salt', cx + (i - (n - 1) / 2) * 7, cy + (i % 2) * 3, time + i * 0.3);
+      if (d.n > 3) {
+        ctx.font = 'bold 11px Galmuri11, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#482418';
+        ctx.fillText(`×${d.n}`, cx + 1, cy + 15);
+        ctx.fillStyle = '#FFF4DA';
+        ctx.fillText(`×${d.n}`, cx, cy + 14);
+      }
     }
   }
 

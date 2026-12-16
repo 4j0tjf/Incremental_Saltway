@@ -1,4 +1,4 @@
-import type { BuildingKind, BuildKind, Item, UpgradeKey } from './data';
+import type { BuildingKind, BuildKind, Item, UpgradeKey, Upgrades } from './data';
 
 /** Tile types. Positions are always whole tile coordinates (principle 1). */
 export const T = { Sea: 0, Ground: 1, Salt: 2, Canal: 3, Spring: 4, Flat: 5 } as const;
@@ -21,9 +21,18 @@ export interface Player {
   moveX: number;
   moveY: number;
   scraping: boolean;
-  hitTimer: number;
-  hitTile: number; // tile index being hit, -1 if none
+  /** V: scrape one tile instead of the full width. Each player keeps their own (GDD 9). */
+  narrow: boolean;
+  /** Scraping is held up by a full bag; the warning is sent once. */
+  stuck: boolean;
   yieldAcc: number; // fractional salt carried over (GDD 9)
+}
+
+/** Salt that broke out beyond the absorb radius and waits on that tile to be picked up. */
+export interface Drop {
+  x: number;
+  y: number;
+  n: number;
 }
 
 export type Status = 'ok' | 'input' | 'full' | 'blocked' | 'power' | 'idle';
@@ -88,6 +97,7 @@ export interface SimState {
   h: number;
   tile: number[];
   hard: number[];
+  /** Hits done on each salt tile, with the share of the next hit as a fraction. Never decays (GDD 9). */
   dmg: number[];
   crack: number[];
   players: Player[];
@@ -95,7 +105,8 @@ export interface SimState {
   decor: Decor[];
   nextId: number;
   money: number;
-  upgrades: Record<UpgradeKey, number>;
+  upgrades: Upgrades;
+  drops: Drop[];
   flows: Record<number, Flow>;
   recovery: Inv;
   stats: Stats;
@@ -121,7 +132,9 @@ export interface Derived {
 
 export type GameEvent =
   | { type: 'hit'; k: number }
-  | { type: 'break'; k: number; n: number }
+  | { type: 'break'; k: number; n: number; dropped: boolean }
+  | { type: 'absorb'; n: number }
+  | { type: 'width'; narrow: boolean; width: number }
   | { type: 'water'; k: number }
   | { type: 'full' }
   | { type: 'sale'; amount: number; auto: boolean; salt?: number; brick?: number }

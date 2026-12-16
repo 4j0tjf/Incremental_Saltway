@@ -2,7 +2,7 @@
 // 32 px cells with no gaps; connection sheets pick one of 16 cells by N=1 E=2 S=4 W=8.
 // Every object is drawn from its ground footprint plus a rise in pixels (principle 1).
 // Until a sheet arrives a flat colour stands in, so the game never waits on art.
-import { HIT_TIME, type Item } from '../sim/data';
+import type { Item } from '../sim/data';
 import { T, type Building, type Decor, type Dir } from '../sim/types';
 import type { TileLook } from './look';
 
@@ -331,8 +331,8 @@ export function drawPlayer(ctx: Ctx, px: number, py: number, face: Dir, onWater:
   const n = (slot % 4) + 1;
   let drawn = false;
   if (scrape >= 0) {
-    // scrape is seconds into the current hit: raise, swing, land just as the hit completes, then lift.
-    const f = (Math.floor(Math.min(0.999, scrape / HIT_TIME) * 4) + 3) % 4;
+    // scrape is how far into the current hit, 0..1: raise, swing, land just as the hit completes, then lift.
+    const f = (Math.floor(Math.min(0.999, scrape) * 4) + 3) % 4;
     drawn = cell(ctx, `scrape-${n}`, ROW[face] * 4 + f, 4, 32, 48, px - 16, py - 45);
   }
   if (!drawn) {

@@ -139,6 +139,20 @@ small { font-size: 13px; }
 .ups.menu > div { grid-template-columns: 44px 1fr auto; }
 .ups.menu .right { font-size: 18px; }
 .ups > div.off { opacity: 0.6; }
+/* Dock shop: eight compact rows with the number now → after buying (GDD 11). */
+.ups.shop { gap: 4px; margin: 4px 0 12px; }
+.ups.shop > div { grid-template-columns: 32px 1fr 210px 44px 70px; gap: 8px; padding: 3px 12px; font-size: 15px; }
+.ups.shop > div { min-height: 38px; }
+.ups.shop > div span b { display: inline; font-size: 17px; margin-right: 8px; }
+.ups.shop > div span small { font-size: 13px; }
+.ups.shop .chg { font-size: 15px; color: #5c3420; white-space: nowrap; }
+.ups.shop .chg b { display: inline; font-size: 15px; color: var(--ink); }
+.ups.shop > div.off .price { color: var(--brown); }
+.ups.shop .price { font-size: 17px; }
+#goal .steps { display: flex; gap: 4px; margin: 2px 0 4px; }
+#goal .steps i { font-style: normal; font-size: 13px; padding: 1px 6px; border: 2px solid #d9a35d; border-radius: 3px; color: var(--brown); }
+#goal .steps i.done { background: #d9a35d; color: #fff4da; }
+#goal .steps i.on { border-color: var(--ink); color: var(--ink); background: var(--pick); }
 .guidelist { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; margin: 6px 0 6px; font-size: 17px; }
 .guidelist div { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 2px dashed #e3c486; }
 .guidelist .key { min-width: 118px; }

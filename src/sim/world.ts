@@ -1,4 +1,7 @@
-import { BUILD, buildCost, BASE_CAPACITY, INTERACT_RANGE, ITEM_NAME, PRESS_IN_CAP, SEGMENT_MAX, SHIP_CAP, WHEEL_MIN_WATER, type BuildKind, type Item } from './data';
+import {
+  BUILD, buildCost, capacityOf, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
+  upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
+} from './data';
 import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
 
@@ -6,7 +9,7 @@ export const emptyInv = (): Inv => ({ salt: 0, brick: 0 });
 export const invTotal = (v: Inv) => v.salt + v.brick;
 
 export function newPlayer(id: number): Player {
-  return { id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, hitTimer: 0, hitTile: -1, yieldAcc: 0 };
+  return { id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0 };
 }
 
 export function createState(seed = 1): SimState {
@@ -21,7 +24,8 @@ export function createState(seed = 1): SimState {
     buildings: [dock],
     nextId: 2,
     money: 0,
-    upgrades: { blade: 0, boots: 0, belt: 0 },
+    upgrades: noUpgrades(),
+    drops: [],
     flows: {},
     recovery: emptyInv(),
     stats: { removed: 0, removedTimes: [], delivered: 0, earned: 0, autoEarned: 0, firstPressFeed: false, firstAutoSale: false },
@@ -35,6 +39,18 @@ export const freshHist = (born: number) => ({ born, busyHist: new Array<number>(
 export const bucketOf = (s: SimState) => Math.floor(s.time + 1e-6) % 60;
 
 export function createWorld(s: SimState = createState()): World {
+  // Older saves: upgrades added later start at level 0, and there was no salt on the ground.
+  const u = (s.upgrades ?? {}) as Partial<SimState['upgrades']>;
+  s.upgrades = noUpgrades();
+  for (const k of UPGRADE_ORDER) if (typeof u[k] === 'number') s.upgrades[k] = u[k];
+  if (!Array.isArray(s.drops)) s.drops = [];
+  for (const p of s.players) {
+    const old = p as Player & { hitTimer?: number; hitTile?: number };
+    delete old.hitTimer;
+    delete old.hitTile;
+    p.narrow = !!p.narrow;
+    p.stuck = !!p.stuck;
+  }
   // Saves from before the history existed load with an empty minute.
   for (const b of s.buildings) {
     if (!Array.isArray(b.busyHist) || b.busyHist.length !== 60 || !Array.isArray(b.recvHist) || b.recvHist.length !== 60) Object.assign(b, freshHist(s.time));
@@ -65,7 +81,7 @@ export function isWater(s: SimState, x: number, y: number) {
 }
 
 export function capacity(s: SimState) {
-  return BASE_CAPACITY + 5 * s.upgrades.belt;
+  return capacityOf(s.upgrades);
 }
 
 /** Rebuild everything derived from the saved state: occupancy and canal segments. */
@@ -221,6 +237,33 @@ function distToRect(px: number, py: number, b: Building) {
   const dx = Math.max(b.x - px, 0, px - (b.x + b.w));
   const dy = Math.max(b.y - py, 0, py - (b.y + b.h));
   return Math.hypot(dx, dy);
+}
+
+export interface GoalStep {
+  stage: 'collect' | 'sell' | 'buy';
+  /** The upgrade being saved for. */
+  key: UpgradeKey;
+  cost: number;
+  /** collect: salt in hand and salt needed. sell: the expected sale. buy: money and price. */
+  have: number;
+  need: number;
+}
+
+/**
+ * Where the player is on the first two goals: collect enough salt, sell it at the dock, buy (GDD 8, 22).
+ * Goal 1 aims at the first recommended upgrade not owned yet. Null after those goals.
+ */
+export function goalStep(w: World, p: Player): GoalStep | null {
+  const { s } = w;
+  if (s.goal > 1) return null;
+  const key = s.goal === 0 ? 'speed' : UPGRADE_ORDER.find((k) => !s.upgrades[k] && !upgradeLock(s.upgrades, k));
+  if (!key) return null;
+  const cost = upgradeCost(key, s.upgrades[key]);
+  if (s.money >= cost) return { stage: 'buy', key, cost, have: s.money, need: cost };
+  const worth = (p.inv.salt + s.recovery.salt) * PRICE.salt + (p.inv.brick + s.recovery.brick) * PRICE.brick;
+  if (s.money + worth >= cost) return { stage: 'sell', key, cost, have: worth, need: cost - s.money };
+  const need = Math.ceil((cost - s.money) / PRICE.salt);
+  return { stage: 'collect', key, cost, have: Math.min(p.inv.salt + s.recovery.salt, need), need };
 }
 
 /** What E would do right now for this player. */

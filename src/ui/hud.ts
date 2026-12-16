@@ -1,9 +1,9 @@
 import {
   BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, PRICE, UPGRADE_ORDER, UPGRADES, upgradeCost,
-  type BuildKind, type UpgradeKey,
+  upgradeLock, upgradeStat, type BuildKind, type UpgradeKey,
 } from '../sim/data';
 import { DX, DY, type Building, type World } from '../sim/types';
-import { buildingAt, capacity, diagnose, intakeRate, invTotal, josa, priceOf, traceSegment, utilization } from '../sim/world';
+import { buildingAt, capacity, diagnose, goalStep, intakeRate, invTotal, josa, priceOf, traceSegment, utilization } from '../sim/world';
 import type { BuildCursor } from '../render/renderer';
 import { CHART } from '../render/minimap';
 
@@ -44,8 +44,8 @@ function goalHtml(w: World): string {
   const money = (target: number, hint: string) =>
     `${head(GOALS[g])}<div class="line"><span>${icon('coin', 20)} 목표 금액</span><b>${num(s.money)} / ${won(target)}</b></div>${bar(s.money, target)}<div class="hint">${hint}</div>`;
   switch (g) {
-    case 0: return money(upgradeCost('blade', 0), '소금을 긁어 부두에서 E로 팔고, 넓은 날을 산다.');
-    case 1: return money(upgradeCost('boots', 0), '푸른 균열을 따라가면 단단한 층을 피할 수 있다.');
+    case 0:
+    case 1: return firstGoals(w, head(GOALS[g]));
     case 2: return money(priceOf(w, 'intake'), '푸른 균열 끝의 염천까지 물길을 내고 B로 취수기를 놓는다.');
     case 3: return money(priceOf(w, 'wheel'), '물가 2칸 이상에 붙여 놓는다. 압축기와 선적대에 전력이 필요하다.');
     case 4: return money(priceOf(w, 'press'), '물길 옆 땅에 놓는다. 소금 2개로 벽돌 1장을 만든다.');
@@ -53,6 +53,21 @@ function goalHtml(w: World): string {
     case 6: return money(priceOf(w, 'shipper'), '압축기 옆에 부표를 하나 더 놓아 벽돌을 선적대로 보낸다.');
     case 7: return `${head(GOALS[g])}<div class="line"><span>${icon('salt', 20)} 소금층 제거</span><b>${num(Math.min(s.stats.removed, GOAL_REMOVE))} / ${num(GOAL_REMOVE)}</b></div>${bar(s.stats.removed, GOAL_REMOVE, 'green')}<div class="line"><span>${icon('brick', 20)} 벽돌 납품</span><b>${s.stats.delivered} / ${GOAL_BRICKS}</b></div>${bar(s.stats.delivered, GOAL_BRICKS)}`;
     default: return `${head('흰부두 개척 완료')}<div class="hint">갈대만 항로가 열렸다. 프로토타입은 여기까지다. 공장은 계속 돌아간다.</div>`;
+  }
+}
+
+/** Goals 1 and 2 in three steps: collect, sell at the dock, buy (GDD 8, 22). Placeholder until the #6 mockup. */
+function firstGoals(w: World, head: string): string {
+  const st = goalStep(w, w.s.players[0]);
+  if (!st) return head;
+  const steps = ['모으기', '판매', '구입'];
+  const at = ['collect', 'sell', 'buy'].indexOf(st.stage);
+  const chips = `<div class="steps">${steps.map((t, i) => `<i class="${i < at ? 'done' : i === at ? 'on' : ''}">${i + 1} ${t}</i>`).join('')}</div>`;
+  const name = `${UPGRADES[st.key].name} ${w.s.upgrades[st.key] + 1}단계`;
+  switch (st.stage) {
+    case 'collect': return `${head}${chips}<div class="line"><span>${icon('salt', 20)} 소금 ${st.need}개 모으기</span><b>${st.have} / ${st.need}</b></div>${bar(st.have, st.need, 'green')}<div class="hint">부두 옆 무른 소금층을 F로 길게 긁는다. 다 모으면 ${name} · ${won(st.cost)}.</div>`;
+    case 'sell': return `${head}${chips}<div class="line"><span>${icon('anchor', 20)} 부두에서 E로 판매</span><b>예상 ${won(st.have)}</b></div><div class="hint">부두에 다가가 E를 누르면 짐을 한 번에 판다.</div>`;
+    case 'buy': return `${head}${chips}<div class="line"><span>${icon('coin', 20)} ${name}</span><b>${won(st.cost)}</b></div><div class="hint">부두에서 E로 상점을 열고 ${name}을 고른다.</div>`;
   }
 }
 
@@ -75,7 +90,7 @@ export function updateHud(w: World, incomePerMin: number) {
 /** Key, label, optional icon. The bar shows only what the current task can use (GDD 9). */
 const KEYS: Record<Mode, [string, string, string?][]> = {
   login: [],
-  play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['E', '상호작용'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
+  play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['V', '폭'], ['E', '상호작용'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
   build: [['1~5', '설비'], ['WASD', '이동'], ['R', '회전'], ['E', '설치'], ['X', '철거'], ['Esc', '취소']],
   factory: [['← →', '설비 선택'], ['E', '위치 표시'], ['Esc', '닫기']],
   dock: [['↑↓', '장비 선택'], ['E', '구입'], ['Esc', '닫기']],
@@ -86,11 +101,13 @@ const KEYS: Record<Mode, [string, string, string?][]> = {
 };
 
 /** In play the bar is paper; over a window it turns dark like the boards' key guide (boards 11, 12, 18). */
-export function renderKeys(mode: Mode, scraping: boolean) {
+/** `width` is the V label ("넓게 3칸" / "한 칸"), or null before the range upgrade, when V does nothing. */
+export function renderKeys(mode: Mode, scraping: boolean, width: string | null) {
   const keys = $('keys');
   const dark = mode !== 'play' && mode !== 'build';
   if (keys.classList.contains('dark') !== dark) keys.classList.toggle('dark', dark);
-  set('keys', KEYS[mode].map(([k, t, ic]) => `<span class="${k === 'F' && scraping ? 'on' : ''}">${keycap(k)}${ic ? `<img src="icons/${ic}.svg" alt="">` : ''}${t}</span>`).join(''));
+  const list = KEYS[mode].filter(([k]) => k !== 'V' || width).map(([k, t, ic]): [string, string, string?] => (k === 'V' ? [k, width!, ic] : [k, t, ic]));
+  set('keys', list.map(([k, t, ic]) => `<span class="${k === 'F' && scraping ? 'on' : ''}">${keycap(k)}${ic ? `<img src="icons/${ic}.svg" alt="">` : ''}${t}</span>`).join(''));
 }
 
 // ── notices (board 20) ──
@@ -322,7 +339,19 @@ export interface DockSale {
   gave: number;
 }
 
-const UP_ICON: Record<UpgradeKey, string> = { blade: 'rake', boots: 'wave', belt: 'box' };
+// Stand-ins from the existing icon set until the #7 upgrade icons arrive.
+const UP_ICON: Record<UpgradeKey, string> = {
+  speed: 'clock', range: 'rake', belt: 'box', blade: 'salt', boots: 'wave', magnet: 'bolt', pole: 'flag', sort: 'gear',
+};
+
+/** "10칸에서 15개" after "10칸에서 10개" reads "15개": drop the words both share. */
+function afterPart(now: string, after: string): string {
+  const a = now.split(' ');
+  const b = after.split(' ');
+  let i = 0;
+  while (i < a.length - 1 && i < b.length - 1 && a[i] === b[i]) i++;
+  return b.slice(i).join(' ');
+}
 
 export function renderDock(w: World, sel: number, sale: DockSale) {
   const { s } = w;
@@ -333,25 +362,32 @@ export function renderDock(w: World, sel: number, sale: DockSale) {
   const summary = sale.amount || sale.gave
     ? `<b>${icon('coin', 26)}직접 판매 완료 <em>+${won(sale.amount)}</em></b><span>${parts.join(' · ')}</span>`
     : `<b>${icon('box', 26)}팔 짐이 없어요</b><span>소금을 긁어 오면 여기서 한 번에 팝니다.</span>`;
+  // Eight rows: name and effect, the number now → after buying, level, price (GDD 11, 22).
   const rows = UPGRADE_ORDER.map((k, i) => {
     const d = UPGRADES[k];
     const lv = s.upgrades[k];
     const max = lv >= d.max;
+    const lock = upgradeLock(s.upgrades, k);
     const cost = upgradeCost(k, lv);
-    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''}">${icon(UP_ICON[k], 34)}<span><b>${d.name}</b><small>${d.per}</small></span><span class="lv">${lv} / ${d.max}단계</span><b class="price ${max ? '' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b></div>`;
+    const now = upgradeStat(k, s.upgrades, lv);
+    const change = max ? now : lock ? lock : `${now} → <b>${afterPart(now, upgradeStat(k, s.upgrades, lv + 1))}</b>`;
+    const price = max ? '최대' : lock ? '잠김' : won(cost);
+    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}">${icon(UP_ICON[k], 28)}<span><b>${d.name}</b><small>${d.per}</small></span><span class="chg">${change}</span><span class="lv">${lv} / ${d.max}</span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${price}</b></div>`;
   }).join('');
   const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
   const d = UPGRADES[k];
   const lv = s.upgrades[k];
   const cost = upgradeCost(k, lv);
+  const lock = upgradeLock(s.upgrades, k);
   let btn: string;
   if (lv >= d.max) btn = `<div class="btn go off">${d.name} · 최대 단계</div>`;
+  else if (lock) btn = `<div class="btn go off">${d.name} · ${lock}</div>`;
   else if (s.money < cost) btn = `<div class="btn go off">${d.name} · ${won(cost - s.money)} 모자라요</div>`;
-  else btn = `<div class="btn go">${keycap('E')}${d.name} 구입 · 잔액 ${won(s.money - cost)}</div>`;
+  else btn = `<div class="btn go">${keycap('E')}${d.name} ${lv + 1}단계 구입 · 잔액 ${won(s.money - cost)}</div>`;
   set('modal', `<h2>${icon('anchor')}흰부두 하역장<span class="pill">보유 자금 ${won(s.money)}</span></h2>
     <div class="sale">${summary}</div>
-    <h4>장비 강화</h4>
-    <div class="ups">${rows}</div>
+    <h4>흰부두 강화 8종</h4>
+    <div class="ups shop">${rows}</div>
     ${btn}`);
 }
 
@@ -399,7 +435,7 @@ export function renderPause(rows: PauseRow[], sel: number, solo: boolean) {
 }
 
 const GUIDE: [string, string][] = [
-  ['WASD · 방향키', '이동'], ['F (길게)', '앞 칸 소금층 긁기'], ['E', '상호작용 · 부두에서 하역'], ['B', '건설 열기'],
+  ['WASD · 방향키', '이동'], ['F (길게)', '앞 소금층 긁기 · 떼도 진행 유지'], ['V', '한 칸 · 넓게 긁기 전환'], ['E', '상호작용 · 부두에서 하역'], ['B', '건설 열기'],
   ['1~5', '건설할 설비 고르기'], ['R', '부표 방향 돌리기'], ['X', '건설 중 철거'], ['Q', '공장 점검'],
   ['Tab', '해도'], ['Space', '일시정지'], ['M', '소리 켜기 · 끄기'], ['Esc', '창 닫기'],
 ];

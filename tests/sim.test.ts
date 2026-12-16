@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { buildCost, upgradeCost, type BuildKind } from '../src/sim/data';
+import { buildCost, upgradeCost, upgradeStat, type BuildKind, type UpgradeKey } from '../src/sim/data';
 import { deserialize, serialize } from '../src/sim/save';
-import { step, type Command } from '../src/sim/step';
+import { scrapeTargets, step, timeLeft, type Command } from '../src/sim/step';
 import { T, type Dir, type World } from '../src/sim/types';
 import { lookAt } from '../src/render/look';
-import { canPlace, createWorld, diagnose, idx, intakeRate, josa, utilization } from '../src/sim/world';
+import { canPlace, createWorld, diagnose, goalStep, idx, intakeRate, josa, newPlayer, utilization } from '../src/sim/world';
 
 const run = (w: World, ticks: number, first: Command[] = []) => {
   for (let i = 0; i < ticks; i++) step(w, i === 0 ? first : []);
 };
 const hold = (mx: number, my: number, scrape: boolean): Command => ({ t: 'input', pid: 1, mx, my, scrape });
 const tileAt = (w: World, x: number, y: number) => w.s.tile[idx(w.s, x, y)];
+const dmgAt = (w: World, x: number, y: number) => w.s.dmg[idx(w.s, x, y)];
+const buy = (key: UpgradeKey): Command => ({ t: 'buy', pid: 1, key });
+
+/** Island A south of the dock: ground at (8, 20), hardness-1 salt north (8, 19) and west (7, 20). */
+function onIsland(face: Dir) {
+  const w = createWorld();
+  Object.assign(w.s.players[0], { x: 8.5, y: 20.5, face });
+  return w;
+}
 
 /** A finished first factory along the blue crack, built the way GDD 8 describes. */
 function factoryWorld() {
@@ -36,8 +45,20 @@ function factoryWorld() {
 
 describe('economy formulas (GDD 28)', () => {
   it('prices upgrades as ceil(B × 1.65^L)', () => {
-    expect(upgradeCost('blade', 0)).toBe(200);
-    expect(upgradeCost('boots', 2)).toBe(1089);
+    expect([0, 1, 2, 3, 4].map((l) => upgradeCost('speed', l))).toEqual([20, 33, 55, 90, 149]);
+    expect([upgradeCost('range', 0), upgradeCost('range', 1)]).toEqual([40, 66]);
+    expect((['belt', 'blade', 'boots', 'magnet', 'pole', 'sort'] as UpgradeKey[]).map((k) => upgradeCost(k, 0))).toEqual([60, 80, 100, 120, 140, 200]);
+  });
+  it('shows the number each upgrade changes (GDD 11 table)', () => {
+    const u = createWorld().s.upgrades;
+    expect([0, 1, 5].map((l) => upgradeStat('speed', u, l))).toEqual(['0.60초', '0.50초', '0.30초']);
+    expect([0, 1, 2].map((l) => upgradeStat('range', u, l))).toEqual(['1칸', '3칸', '5칸']);
+    expect([0, 1, 6].map((l) => upgradeStat('belt', u, l))).toEqual(['20칸', '25칸', '50칸']);
+    expect([0, 1, 4].map((l) => upgradeStat('magnet', u, l))).toEqual(['1.5칸', '2칸', '3.5칸']);
+    expect([0, 3].map((l) => upgradeStat('pole', u, l))).toEqual(['1칸', '4칸']);
+    expect([0, 5].map((l) => upgradeStat('boots', u, l))).toEqual(['초당 4칸', '초당 6칸']);
+    expect(upgradeStat('blade', u, 1)).toBe('10칸에서 15개');
+    expect(upgradeStat('sort', { ...u, blade: 1 }, 1)).toBe('10칸에서 25개');
   });
   it('prices buildings as ceil(B × (1 + 0.05n)) with fixed buoys', () => {
     expect(buildCost('press', 1)).toBe(1260);
@@ -55,14 +76,16 @@ describe('scraping and canals', () => {
     expect(w.s.stats.removed).toBe(1);
   });
 
-  it('gives 15 salt for 10 tiles with the wide blade, carrying fractions', () => {
-    const w = createWorld();
-    w.s.upgrades.blade = 1;
-    let ticks = 0;
-    step(w, [hold(1, 0, true)]);
-    while (w.s.stats.removed < 10 && ticks++ < 400) step(w);
-    expect(w.s.stats.removed).toBe(10);
-    expect(w.s.players[0].inv.salt).toBe(15);
+  it('gives 15 salt for 10 tiles with the wide blade and 25 with sorting, carrying fractions', () => {
+    for (const [sort, want] of [[0, 15], [1, 25]]) {
+      const w = createWorld();
+      Object.assign(w.s.upgrades, { blade: 1, sort, belt: 1 }); // 25 salt needs the 25-slot bag
+      let ticks = 0;
+      step(w, [hold(1, 0, true)]);
+      while (w.s.stats.removed < 10 && ticks++ < 400) step(w);
+      expect(w.s.stats.removed).toBe(10);
+      expect(w.s.players[0].inv.salt).toBe(want);
+    }
   });
 
   it('leaves an enclosed tile dry until it is joined to water', () => {
@@ -81,6 +104,123 @@ describe('scraping and canals', () => {
     expect(tileAt(w, 8, 19)).toBe(T.Canal);
   });
 
+  it('keeps a hardness-1 tile at 50% when F is let go and finishes it later (GDD 9)', () => {
+    const w = onIsland(0);
+    run(w, 3, [hold(0, 0, true)]);
+    expect(dmgAt(w, 8, 19)).toBeCloseTo(0.5);
+    run(w, 20, [hold(0, 0, false)]); // time passes: nothing decays
+    expect(dmgAt(w, 8, 19)).toBeCloseTo(0.5);
+    // Scrape another tile for a while; the first keeps its share.
+    w.s.players[0].face = 3;
+    run(w, 2, [hold(0, 0, true)]);
+    expect(dmgAt(w, 7, 20)).toBeCloseTo(1 / 3);
+    expect(dmgAt(w, 8, 19)).toBeCloseTo(0.5);
+    w.s.players[0].face = 0;
+    run(w, 3);
+    expect(tileAt(w, 8, 19)).not.toBe(T.Salt);
+    expect(w.s.players[0].inv.salt).toBe(1);
+    expect(w.s.stats.removed).toBe(1);
+    expect(w.events.filter((e) => e.type === 'break')).toHaveLength(1);
+    expect(dmgAt(w, 8, 19)).toBe(0);
+  });
+
+  it('stops a hardness-3 tile at 50% after 0.9 s, then two hits, then done (GDD 9)', () => {
+    const w = onIsland(0);
+    w.s.hard[idx(w.s, 8, 19)] = 3;
+    run(w, 9, [hold(0, 0, true)]);
+    expect(dmgAt(w, 8, 19) / 3).toBeCloseTo(0.5);
+    expect(w.events.filter((e) => e.type === 'hit')).toHaveLength(1);
+    run(w, 3, [hold(0, 0, false)]);
+    run(w, 3, [hold(0, 0, true)]);
+    expect(dmgAt(w, 8, 19)).toBeCloseTo(2);
+    expect(w.events.filter((e) => e.type === 'hit')).toHaveLength(2);
+    run(w, 5);
+    expect(tileAt(w, 8, 19)).toBe(T.Salt);
+    run(w, 1);
+    expect(tileAt(w, 8, 19)).not.toBe(T.Salt);
+  });
+
+  it('applies a speed upgrade to what is left: 50% then speed 1 leaves 0.25 s', () => {
+    const w = onIsland(0);
+    w.s.money = 20;
+    run(w, 3, [hold(0, 0, true)]);
+    step(w, [hold(0, 0, false), buy('speed')]);
+    expect(w.s.upgrades.speed).toBe(1);
+    expect(timeLeft(w, idx(w.s, 8, 19))).toBeCloseTo(0.25);
+    run(w, 2, [hold(0, 0, true)]);
+    expect(tileAt(w, 8, 19)).toBe(T.Salt);
+    run(w, 1);
+    expect(tileAt(w, 8, 19)).not.toBe(T.Salt);
+  });
+
+  it('lets two players fill the same gauge and rewards the tile once', () => {
+    const w = onIsland(0);
+    w.s.players.push({ ...newPlayer(2), x: 8.5, y: 20.5, face: 0 });
+    run(w, 3, [hold(0, 0, true), { t: 'input', pid: 2, mx: 0, my: 0, scrape: true }]);
+    expect(tileAt(w, 8, 19)).not.toBe(T.Salt);
+    expect(w.s.players[0].inv.salt + w.s.players[1].inv.salt).toBe(1);
+    expect(w.s.stats.removed).toBe(1);
+  });
+
+  it('widens across the facing, skips what is not salt, and V narrows it (GDD 11)', () => {
+    const w = onIsland(0);
+    w.s.upgrades.range = 1;
+    w.s.tile[idx(w.s, 9, 19)] = T.Canal;
+    expect(scrapeTargets(w, w.s.players[0]).map((t) => [t.x, t.y])).toEqual([[8, 19], [7, 19]]);
+    w.s.players[0].face = 3; // facing west widens north–south
+    expect(scrapeTargets(w, w.s.players[0]).map((t) => [t.x, t.y])).toEqual([[7, 20], [7, 19], [7, 21]]);
+    step(w, [{ t: 'width', pid: 1 }]);
+    expect(w.s.players[0].narrow).toBe(true);
+    expect(scrapeTargets(w, w.s.players[0])).toHaveLength(1);
+    step(w, [{ t: 'width', pid: 1 }]);
+    run(w, 6, [hold(0, 0, true)]);
+    expect(w.s.stats.removed).toBe(3);
+    expect(w.s.players[0].inv.salt).toBe(3);
+  });
+
+  it('has nothing to narrow before the range upgrade', () => {
+    const w = onIsland(0);
+    step(w, [{ t: 'width', pid: 1 }]);
+    expect(w.s.players[0].narrow).toBe(false);
+    expect(w.events.some((e) => e.type === 'error')).toBe(true);
+  });
+
+  it('reaches further with the pole, but not past a building', () => {
+    const w = onIsland(2); // south: ground for three tiles, salt at (8, 24)
+    expect(scrapeTargets(w, w.s.players[0])).toEqual([]);
+    w.s.upgrades.pole = 3;
+    expect(scrapeTargets(w, w.s.players[0]).map((t) => [t.x, t.y])).toEqual([[8, 24]]);
+    w.d.occ[idx(w.s, 8, 22)] = 99;
+    expect(scrapeTargets(w, w.s.players[0])).toEqual([]);
+  });
+
+  it('drops salt beyond the absorb radius and picks it up nearby (GDD 9)', () => {
+    const w = onIsland(2);
+    w.s.upgrades.pole = 3;
+    run(w, 6, [hold(0, 0, true)]);
+    expect(tileAt(w, 8, 24)).not.toBe(T.Salt);
+    expect(w.s.players[0].inv.salt).toBe(0);
+    expect(w.s.drops).toEqual([{ x: 8, y: 24, n: 1 }]);
+    Object.assign(w.s.players[0], { y: 23.5 });
+    step(w, [hold(0, 0, false)]);
+    expect(w.s.players[0].inv.salt).toBe(1);
+    expect(w.s.drops).toEqual([]);
+  });
+
+  it('absorbs the outer tiles of a 5-wide scrape only with the magnet', () => {
+    const w = onIsland(0);
+    w.s.upgrades.range = 2;
+    run(w, 6, [hold(0, 0, true)]);
+    expect(w.s.stats.removed).toBe(5);
+    expect(w.s.players[0].inv.salt).toBe(3);
+    expect(w.s.drops.map((d) => d.x).sort()).toEqual([10, 6]);
+    const v = onIsland(0);
+    Object.assign(v.s.upgrades, { range: 2, magnet: 2 });
+    run(v, 6, [hold(0, 0, true)]);
+    expect(v.s.players[0].inv.salt).toBe(5);
+    expect(v.s.drops).toEqual([]);
+  });
+
   it('stops scraping when the bag is full', () => {
     const w = createWorld();
     w.s.players[0].inv.salt = 20;
@@ -91,16 +231,42 @@ describe('scraping and canals', () => {
 });
 
 describe('dock and upgrades', () => {
-  it('sells the bag at the dock and buys the wide blade', () => {
+  it('sells 10 salt for 20 won and buys the first speed level (GDD 8)', () => {
     const w = createWorld();
-    w.s.players[0].inv.salt = 100;
+    const p = w.s.players[0];
+    expect(goalStep(w, p)).toMatchObject({ stage: 'collect', key: 'speed', have: 0, need: 10 });
+    p.inv.salt = 10;
+    expect(goalStep(w, p)).toMatchObject({ stage: 'sell', have: 20 });
     step(w, [{ t: 'sell', pid: 1 }]);
-    expect(w.s.money).toBe(200);
-    expect(w.s.players[0].inv.salt).toBe(0);
-    step(w, [{ t: 'buy', pid: 1, key: 'blade' }]);
-    expect(w.s.upgrades.blade).toBe(1);
+    expect(w.s.money).toBe(20);
+    expect(p.inv.salt).toBe(0);
+    expect(goalStep(w, p)).toMatchObject({ stage: 'buy', key: 'speed', cost: 20 });
+    step(w, [buy('speed')]);
+    expect(w.s.upgrades.speed).toBe(1);
     expect(w.s.money).toBe(0);
     expect(w.s.goal).toBe(1);
+    expect(goalStep(w, p)).toMatchObject({ stage: 'collect', key: 'range', need: 20 });
+  });
+
+  it('counts kinds, not levels, for the first two goals', () => {
+    const w = createWorld();
+    w.s.money = 1000;
+    step(w, [buy('belt'), buy('belt')]);
+    expect(w.s.goal).toBe(1);
+    step(w, [buy('magnet')]);
+    expect(w.s.goal).toBe(2);
+    expect(goalStep(w, w.s.players[0])).toBeNull();
+  });
+
+  it('keeps sorting locked until the wide blade is owned', () => {
+    const w = createWorld();
+    w.s.money = 1000;
+    step(w, [buy('sort')]);
+    expect(w.s.upgrades.sort).toBe(0);
+    expect(w.s.money).toBe(1000);
+    step(w, [buy('blade'), buy('sort')]);
+    expect(w.s.upgrades).toMatchObject({ blade: 1, sort: 1 });
+    expect(w.s.money).toBe(720);
   });
 });
 
@@ -236,6 +402,22 @@ describe('save', () => {
     for (const b of loaded.world.s.buildings) expect(b.busyHist).toHaveLength(60);
     run(loaded.world, 20);
   });
+  it('loads a save from before the eight upgrades and keeps partial scraping', () => {
+    const a = onIsland(0);
+    run(a, 3, [hold(0, 0, true)]);
+    const file = JSON.parse(serialize(a, 0));
+    file.s.upgrades = { blade: 1, boots: 2, belt: 1 };
+    delete file.s.drops;
+    Object.assign(file.s.players[0], { hitTimer: 0.2, hitTile: 5 });
+    delete file.s.players[0].narrow;
+    const b = deserialize(JSON.stringify(file))!.world;
+    expect(b.s.upgrades).toEqual({ speed: 0, range: 0, belt: 1, blade: 1, boots: 2, magnet: 0, pole: 0, sort: 0 });
+    expect(b.s.drops).toEqual([]);
+    expect(b.s.players[0]).not.toHaveProperty('hitTimer');
+    expect(b.s.players[0].narrow).toBe(false);
+    expect(dmgAt(b, 8, 19)).toBeCloseTo(0.5);
+  });
+
   it('rejects broken saves', () => {
     expect(deserialize('{')).toBeNull();
     expect(deserialize(JSON.stringify({ v: 99 }))).toBeNull();

@@ -1,6 +1,7 @@
 import {
-  BASE_SPEED, BUILD, FLOW_GAP, FLOW_INTERVAL, FLOW_SPEED, GOAL_BRICKS, GOAL_REMOVE, HIT_TIME, INTAKE_CAP, INTAKE_TIME,
-  PRESS_OUT_CAP, PRESS_TIME, PRICE, SHIP_TIME, TICK, UPGRADES, upgradeCost, type BuildKind, type Item, type UpgradeKey,
+  absorbRadius, BASE_SPEED, BUILD, FLOW_GAP, FLOW_INTERVAL, FLOW_SPEED, GOAL_BRICKS, GOAL_REMOVE, hitInterval, INTAKE_CAP, INTAKE_TIME,
+  PRESS_OUT_CAP, PRESS_TIME, PRICE, reachOf, scrapeWidth, SHIP_TIME, TICK, UPGRADES, upgradeCost, upgradeLock, yieldPerTile,
+  type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { DX, DY, T, type Building, type Dir, type Player, type Segment, type World } from './types';
 import {
@@ -14,7 +15,8 @@ export type Command =
   | { t: 'sell'; pid: number }
   | { t: 'build'; pid: number; kind: BuildKind; x: number; y: number; dir: Dir }
   | { t: 'demolish'; pid: number; x: number; y: number }
-  | { t: 'buy'; pid: number; key: UpgradeKey };
+  | { t: 'buy'; pid: number; key: UpgradeKey }
+  | { t: 'width'; pid: number };
 
 const FOOT_W = 0.3; // half width of the feet box
 const FOOT_H = 0.2; // half height of the feet box
@@ -47,13 +49,64 @@ function boxFree(w: World, x: number, y: number): boolean {
   return true;
 }
 
-/** The tile the rake reaches: one tile in front of the feet. */
+/** The tile straight in front of the player's tile, or null at the map edge. */
 export function targetTile(w: World, p: Player): { x: number; y: number } | null {
-  const x = Math.floor(p.x + DX[p.face] * 0.75);
-  const y = Math.floor(p.y + DY[p.face] * 0.75);
-  if (!inBounds(w.s, x, y)) return null;
-  if (x === Math.floor(p.x) && y === Math.floor(p.y)) return null;
-  return { x, y };
+  const x = Math.floor(p.x) + DX[p.face];
+  const y = Math.floor(p.y) + DY[p.face];
+  return inBounds(w.s, x, y) ? { x, y } : null;
+}
+
+export interface ScrapeTarget {
+  x: number;
+  y: number;
+  k: number;
+  /** The tile the width is centred on. */
+  centre: boolean;
+}
+
+/**
+ * Every salt tile the rake reaches right now (GDD 11): the nearest salt tile ahead within reach,
+ * then the tiles beside it across the facing, up to the scrape width. Buildings and solid scenery
+ * stop the search; water, flat ground and gaps beside the centre are skipped. Centre first.
+ */
+export function scrapeTargets(w: World, p: Player): ScrapeTarget[] {
+  const { s } = w;
+  const fx = Math.floor(p.x);
+  const fy = Math.floor(p.y);
+  const dx = DX[p.face];
+  const dy = DY[p.face];
+  let cx = -1;
+  let cy = -1;
+  for (let i = 1; i <= reachOf(s.upgrades); i++) {
+    const x = fx + dx * i;
+    const y = fy + dy * i;
+    if (!inBounds(s, x, y)) break;
+    const k = idx(s, x, y);
+    if (s.tile[k] === T.Salt) {
+      cx = x;
+      cy = y;
+      break;
+    }
+    if (w.d.occ[k] || w.d.decorBlock[k]) break;
+  }
+  if (cx < 0) return [];
+  const out: ScrapeTarget[] = [{ x: cx, y: cy, k: idx(s, cx, cy), centre: true }];
+  const half = (scrapeWidth(s.upgrades, p.narrow) - 1) / 2;
+  for (let o = 1; o <= half; o++) {
+    for (const sign of [-1, 1]) {
+      // Facing north or south widens along x, facing east or west along y.
+      const x = cx + (dy ? sign * o : 0);
+      const y = cy + (dx ? sign * o : 0);
+      if (inBounds(s, x, y) && s.tile[idx(s, x, y)] === T.Salt) out.push({ x, y, k: idx(s, x, y), centre: false });
+    }
+  }
+  return out;
+}
+
+/** Seconds of scraping one tile still needs at the current speed (GDD 9). */
+export function timeLeft(w: World, k: number): number {
+  const { s } = w;
+  return Math.max(0, s.hard[k] - s.dmg[k]) * hitInterval(s.upgrades);
 }
 
 function apply(w: World, c: Command) {
@@ -136,6 +189,11 @@ function apply(w: World, c: Command) {
     case 'buy': {
       const level = s.upgrades[c.key];
       if (level >= UPGRADES[c.key].max) break;
+      const lock = upgradeLock(s.upgrades, c.key);
+      if (lock) {
+        w.events.push({ type: 'error', text: `${lock}.` });
+        break;
+      }
       const cost = upgradeCost(c.key, level);
       if (s.money < cost) {
         w.events.push({ type: 'error', text: `자금이 ${cost - s.money}원 모자라요.` });
@@ -144,6 +202,15 @@ function apply(w: World, c: Command) {
       s.money -= cost;
       s.upgrades[c.key] = level + 1;
       w.events.push({ type: 'bought', key: c.key, level: level + 1 });
+      break;
+    }
+    case 'width': {
+      if (!s.upgrades.range) {
+        w.events.push({ type: 'error', text: '채집 범위를 사면 V로 폭을 바꿀 수 있어요.' });
+        break;
+      }
+      p.narrow = !p.narrow;
+      w.events.push({ type: 'width', narrow: p.narrow, width: scrapeWidth(s.upgrades, p.narrow) });
       break;
     }
   }
@@ -198,54 +265,90 @@ function flood(w: World, x: number, y: number): boolean {
   return true;
 }
 
+/**
+ * F held: every target gains dt ÷ interval hits. Progress stays on each tile when F is let go,
+ * the player turns away or someone else carries on (GDD 9). A tile breaks once, when it reaches its hardness.
+ */
 function scrape(w: World, p: Player, dt: number) {
   const { s } = w;
-  const tt = p.scraping ? targetTile(w, p) : null;
-  const k = tt ? idx(s, tt.x, tt.y) : -1;
-  if (!tt || s.tile[k] !== T.Salt) {
-    p.hitTile = -1;
-    p.hitTimer = 0;
+  const targets = p.scraping ? scrapeTargets(w, p) : [];
+  if (!targets.length) {
+    p.stuck = false;
     return;
   }
   if (invTotal(p.inv) >= capacity(s)) {
-    if (p.hitTile !== -2) w.events.push({ type: 'full' });
-    p.hitTile = -2;
-    p.hitTimer = 0;
+    if (!p.stuck) w.events.push({ type: 'full' });
+    p.stuck = true;
     return;
   }
-  if (p.hitTile !== k) {
-    p.hitTile = k;
-    p.hitTimer = 0;
-  }
-  p.hitTimer += dt;
-  while (p.hitTimer >= HIT_TIME - 1e-9) {
-    p.hitTimer -= HIT_TIME;
-    s.dmg[k]++;
-    if (s.dmg[k] < s.hard[k]) {
-      w.events.push({ type: 'hit', k });
-      continue;
+  p.stuck = false;
+  const gain = dt / hitInterval(s.upgrades);
+  const broken: ScrapeTarget[] = [];
+  for (const t of targets) {
+    const before = s.dmg[t.k];
+    const after = before + gain;
+    if (after >= s.hard[t.k] - 1e-9) broken.push(t);
+    else {
+      s.dmg[t.k] = after;
+      if (Math.floor(after + 1e-9) > Math.floor(before + 1e-9)) w.events.push({ type: 'hit', k: t.k });
     }
-    // Broken: one salt, +50% with the wide blade, fractions carried over (GDD 9).
-    s.tile[k] = T.Flat;
-    s.dmg[k] = 0;
-    s.crack[k] = 0;
-    p.hitTile = -1;
-    p.hitTimer = 0;
-    const gain = 1 + 0.5 * s.upgrades.blade + p.yieldAcc;
-    const whole = Math.floor(gain + 1e-9);
-    p.yieldAcc = gain - whole;
-    const space = capacity(s) - invTotal(p.inv);
+  }
+  for (const t of broken) breakTile(w, p, t);
+}
+
+/** One salt tile gives way: reward once, map count once, then let the sea in if it can reach (GDD 9, 13). */
+function breakTile(w: World, p: Player, t: ScrapeTarget) {
+  const { s } = w;
+  s.tile[t.k] = T.Flat;
+  s.dmg[t.k] = 0;
+  s.crack[t.k] = 0;
+  // 1 salt, +0.5 with the wide blade, +1 with sorting; fractions carry over (GDD 28).
+  const gain = yieldPerTile(s.upgrades) + p.yieldAcc;
+  const whole = Math.floor(gain + 1e-9);
+  p.yieldAcc = Math.max(0, gain - whole);
+  // Within the absorb radius of the player's tile the salt goes straight in; beyond it, it lands on the tile.
+  const dist = Math.hypot(t.x - Math.floor(p.x), t.y - Math.floor(p.y));
+  const dropped = dist > absorbRadius(s.upgrades) + 1e-9;
+  if (dropped) addDrop(s, t.x, t.y, whole);
+  else {
+    const space = Math.max(0, capacity(s) - invTotal(p.inv));
     p.inv.salt += Math.min(whole, space);
-    s.recovery.salt += Math.max(0, whole - space);
-    s.stats.removed++;
-    s.stats.removedTimes.push(s.time);
-    w.events.push({ type: 'break', k, n: whole });
-    if (flood(w, tt.x, tt.y)) {
-      w.events.push({ type: 'water', k });
-      rebuild(w); // segments may get longer
-    }
-    break;
+    s.recovery.salt += Math.max(0, whole - space); // overflow goes to the recovery box (GDD 9)
   }
+  s.stats.removed++;
+  s.stats.removedTimes.push(s.time);
+  w.events.push({ type: 'break', k: t.k, n: whole, dropped });
+  if (flood(w, t.x, t.y)) {
+    w.events.push({ type: 'water', k: t.k });
+    rebuild(w); // segments may get longer
+  }
+}
+
+function addDrop(s: World['s'], x: number, y: number, n: number) {
+  if (n <= 0) return;
+  const d = s.drops.find((o) => o.x === x && o.y === y);
+  if (d) d.n += n;
+  else s.drops.push({ x, y, n });
+}
+
+/** Salt on the ground comes to any player with room whose feet are within the absorb radius. */
+function absorb(w: World, p: Player) {
+  const { s } = w;
+  if (!s.drops.length) return;
+  const r = absorbRadius(s.upgrades);
+  let got = 0;
+  for (const d of s.drops) {
+    const space = capacity(s) - invTotal(p.inv);
+    if (space <= 0) break;
+    if (Math.hypot(d.x + 0.5 - p.x, d.y + 0.5 - p.y) > r + 1e-9) continue;
+    const n = Math.min(space, d.n);
+    d.n -= n;
+    p.inv.salt += n;
+    got += n;
+  }
+  if (!got) return;
+  s.drops = s.drops.filter((d) => d.n > 0);
+  w.events.push({ type: 'absorb', n: got });
 }
 
 function wantsPower(b: Building) {
@@ -417,9 +520,12 @@ function updateStatus(w: World) {
   }
 }
 
+const kindsOwned = (w: World) => Object.values(w.s.upgrades).filter((l) => l > 0).length;
+
 const GOAL_CHECKS: ((w: World) => boolean)[] = [
-  (w) => w.s.upgrades.blade >= 1,
-  (w) => w.s.upgrades.boots >= 1,
+  // The first two goals count upgrades of any kind (GDD 8).
+  (w) => kindsOwned(w) >= 1,
+  (w) => kindsOwned(w) >= 2,
   (w) => w.s.buildings.some((b) => b.kind === 'intake'),
   (w) => w.s.buildings.some((b) => b.kind === 'wheel'),
   (w) => w.s.buildings.some((b) => b.kind === 'press'),
@@ -456,6 +562,7 @@ export function step(w: World, commands: Command[] = []) {
   for (const p of s.players) {
     movePlayer(w, p, dt);
     scrape(w, p, dt);
+    absorb(w, p);
   }
   updatePower(w);
   produce(w, dt);

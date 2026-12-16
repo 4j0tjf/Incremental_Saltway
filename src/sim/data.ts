@@ -1,4 +1,4 @@
-// Game data taken from the GDD (docs/Saltway_GDD.html, sections 8, 11, 14, 15).
+// Game data taken from the GDD (docs/Saltway_GDD.html, sections 8, 9, 11, 14, 15, 28).
 // Numbers here are design hypotheses; tune them in one place.
 
 export const TICK = 0.1; // fixed simulation step in seconds (GDD 26)
@@ -10,7 +10,7 @@ export const PRICE: Record<Item, number> = { salt: 2, brick: 6 };
 
 // Player
 export const BASE_SPEED = 4; // tiles per second
-export const HIT_TIME = 0.6; // seconds per point of hardness
+export const HIT_TIME = 0.6; // seconds per point of hardness with no speed upgrade
 export const BASE_CAPACITY = 20; // inventory slots
 export const INTERACT_RANGE = 1.0; // tiles from feet to a building footprint
 
@@ -56,23 +56,69 @@ export const SHIP_TIME = 0.5;
 export const SHIP_CAP = 20;
 export const WHEEL_MIN_WATER = 2;
 
-export type UpgradeKey = 'blade' | 'boots' | 'belt';
+export type UpgradeKey = 'speed' | 'range' | 'belt' | 'blade' | 'boots' | 'magnet' | 'pole' | 'sort';
 export interface UpgradeDef {
   name: string;
   max: number;
   base: number;
   per: string; // effect per level, for display
+  needs?: UpgradeKey; // must own one level of this first
 }
+/** The eight dock upgrades at 흰부두 (GDD 11). Bought once with shared money, they apply to every player. */
 export const UPGRADES: Record<UpgradeKey, UpgradeDef> = {
-  blade: { name: '넓은 날', max: 1, base: 200, per: '긁을 때 소금 +50%' },
-  boots: { name: '장화', max: 5, base: 400, per: '이동 속도 +10%' },
-  belt: { name: '허리띠', max: 6, base: 300, per: '짐 +5칸' },
+  speed: { name: '채집 속도', max: 5, base: 20, per: '타격 빈도 +20%' },
+  range: { name: '채집 범위', max: 2, base: 40, per: '정면 좌우 각 1칸 추가' },
+  belt: { name: '허리띠', max: 6, base: 60, per: '적재량 +5칸' },
+  blade: { name: '넓은 날', max: 1, base: 80, per: '직접 수율 +50%' },
+  boots: { name: '장화', max: 5, base: 100, per: '이동 속도 +10%' },
+  magnet: { name: '흡착망', max: 4, base: 120, per: '자동 회수 반경 +0.5칸' },
+  pole: { name: '장대', max: 3, base: 140, per: '전방 도달 거리 +1칸' },
+  sort: { name: '소금 선별', max: 1, base: 200, per: '완파한 칸마다 +1개', needs: 'blade' },
 };
-export const UPGRADE_ORDER: UpgradeKey[] = ['blade', 'boots', 'belt'];
+/** Shop order, which is also the recommended buying order (GDD 8). */
+export const UPGRADE_ORDER: UpgradeKey[] = ['speed', 'range', 'belt', 'blade', 'boots', 'magnet', 'pole', 'sort'];
+export type Upgrades = Record<UpgradeKey, number>;
+export const noUpgrades = (): Upgrades => ({ speed: 0, range: 0, belt: 0, blade: 0, boots: 0, magnet: 0, pole: 0, sort: 0 });
 
 /** Upgrade price for the next level: ceil(B × 1.65^L) (GDD 28). */
 export function upgradeCost(key: UpgradeKey, level: number): number {
   return Math.ceil(UPGRADES[key].base * 1.65 ** level);
+}
+
+/** Why an upgrade cannot be bought yet, or null. */
+export function upgradeLock(u: Upgrades, key: UpgradeKey): string | null {
+  const need = UPGRADES[key].needs;
+  return need && u[need] < 1 ? `${UPGRADES[need].name}을 사면 열려요` : null;
+}
+
+export const BASE_ABSORB = 1.5; // tiles (GDD 9)
+
+/** Seconds per point of hardness: hits per second = (1 + 0.2 × speed) ÷ 0.6 (GDD 28). */
+export const hitInterval = (u: Upgrades) => HIT_TIME / (1 + 0.2 * u.speed);
+/** Tiles hit side by side: 1 + 2 × range, or 1 in narrow mode (GDD 28). */
+export const scrapeWidth = (u: Upgrades, narrow = false) => (narrow ? 1 : 1 + 2 * u.range);
+/** How far ahead the rake looks for the nearest salt tile. */
+export const reachOf = (u: Upgrades) => 1 + u.pole;
+/** Salt within this distance of the player goes straight into the bag. */
+export const absorbRadius = (u: Upgrades) => BASE_ABSORB + 0.5 * u.magnet;
+/** Salt per broken tile before fractions: 1 + 0.5 × blade + sort (GDD 28). */
+export const yieldPerTile = (u: Upgrades) => 1 + 0.5 * u.blade + u.sort;
+export const capacityOf = (u: Upgrades) => BASE_CAPACITY + 5 * u.belt;
+
+const trim = (n: number) => String(Math.round(n * 100) / 100);
+/** What an upgrade's number reads at a level, with the others as they are: "0.50초", "3칸", "소금 10칸에서 15개". */
+export function upgradeStat(key: UpgradeKey, u: Upgrades, level: number): string {
+  const at = { ...u, [key]: level };
+  switch (key) {
+    case 'speed': return `${hitInterval(at).toFixed(2)}초`;
+    case 'range': return `${scrapeWidth(at)}칸`;
+    case 'belt': return `${capacityOf(at)}칸`;
+    case 'blade':
+    case 'sort': return `10칸에서 ${trim(10 * yieldPerTile(at))}개`;
+    case 'boots': return `초당 ${trim(BASE_SPEED * (1 + 0.1 * at.boots))}칸`;
+    case 'magnet': return `${trim(absorbRadius(at))}칸`;
+    case 'pole': return `${reachOf(at)}칸`;
+  }
 }
 
 /** Building price with n of the same kind already owned: ceil(B × (1 + 0.05n)); buoys fixed (GDD 28). */
@@ -82,8 +128,8 @@ export function buildCost(kind: BuildKind, owned: number): number {
 }
 
 export const GOALS = [
-  '넓은 날 구입하기',
-  '장화 구입하기',
+  '첫 강화 구입하기',
+  '다른 강화 하나 더 구입하기',
   '염천까지 길을 내고 취수기 놓기',
   '물레로 전력 만들기',
   '압축기 놓기',

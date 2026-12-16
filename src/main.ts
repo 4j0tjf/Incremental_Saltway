@@ -1,8 +1,8 @@
-import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, TICK, UPGRADE_ORDER, UPGRADES, type BuildKind } from './sim/data';
+import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, scrapeWidth, TICK, UPGRADE_ORDER, upgradeLock, UPGRADES, type BuildKind } from './sim/data';
 import { deserialize, SAVE_KEY, serialize } from './sim/save';
 import { applyCommands, step, targetTile, type Command } from './sim/step';
 import { T, type Dir, type World } from './sim/types';
-import { canPlace, createWorld, diagnose, findInteract, idx } from './sim/world';
+import { canPlace, createWorld, diagnose, DIR_NAME, findInteract, goalStep, idx } from './sim/world';
 import { drawMinimap, placeLabel } from './render/minimap';
 import { Renderer, VIEW_H, VIEW_W, type BuildCursor } from './render/renderer';
 import { loadArt, type Icons } from './render/sprites';
@@ -93,7 +93,7 @@ function enterGame(a: Account) {
   namesUntil = performance.now() + 4000;
   setMode('play');
   notice('ok', `${a.nickname} 님, 환영합니다!`, saved ? '흰부두로 돌아왔어요.' : '흰부두에 도착했어요.', { icon: 'anchor', ms: 3600 });
-  if (!saved) notice('info', '첫 작업', '부두 옆 소금층을 F로 길게 긁어 보세요.', { icon: 'rake', ms: 6000 });
+  if (!saved) notice('info', '첫 작업', '부두 옆 소금층을 F로 길게 긁어 소금 10개를 모아 보세요.', { icon: 'rake', ms: 6000 });
 }
 
 /** Back to the login screen: save this account's district first (GDD 23, board 18). */
@@ -205,7 +205,8 @@ function handleEvents() {
         toldWater = true;
         break;
       }
-      case 'full': notice('warn', '짐이 가득 참', '부두로 돌아가 E로 하역하세요.', { icon: 'box' }); sfx.play('error'); break;
+      case 'full': notice('warn', '짐이 가득 참', '부두로 돌아가 E로 하역하세요. 허리띠를 사면 짐이 5칸 늘어요.', { icon: 'box' }); sfx.play('error'); break;
+      case 'width': notice('info', e.narrow ? '한 칸 긁기' : `넓게 긁기 · ${e.width}칸`, e.narrow ? '좁은 수로를 낼 때 써요. V로 다시 넓혀요.' : '', { icon: 'rake', ms: 1800 }); break;
       case 'sale':
         sales.push({ t: world.s.time, amount: e.amount });
         sfx.play('sale');
@@ -222,13 +223,53 @@ function handleEvents() {
         break;
       }
       case 'demolished': notice('info', '철거', `${e.refund.toLocaleString('ko-KR')}원 환불`, { icon: 'hammer' }); writeSave(); break;
-      case 'bought': notice('ok', `${UPGRADES[e.key].name} ${e.level}단계`, UPGRADES[e.key].per, { icon: 'coin' }); sfx.play('build'); writeSave(); break;
+      case 'bought':
+        notice('ok', `${UPGRADES[e.key].name} ${e.level}단계`, UPGRADES[e.key].per, { icon: 'coin' });
+        sfx.play('build');
+        // Move on to the next recommended upgrade (GDD 22).
+        if (mode === 'dock') dockSel = recommended(UPGRADE_ORDER.indexOf(e.key) + 1);
+        writeSave();
+        break;
       case 'error': notice('warn', e.text, ''); sfx.play('error'); break;
       case 'firstAuto': notice('ok', '목표 달성', e.text); sfx.play('bell'); break;
       case 'goal': notice('ok', '목표 달성', GOALS[e.index - 1]); break;
       case 'win': sfx.play('bell'); writeSave(); setMode('complete'); break;
     }
   }
+}
+
+/**
+ * The shop's pick: from `from` on, the first upgrade not owned yet, else the first that can still go up.
+ * Opening the shop starts at the top, so the first trade lands on speed (GDD 22).
+ */
+function recommended(from = 0): number {
+  const u = world.s.upgrades;
+  const n = UPGRADE_ORDER.length;
+  const order = Array.from({ length: n }, (_, i) => (from + i) % n);
+  const ok = (i: number) => u[UPGRADE_ORDER[i]] < UPGRADES[UPGRADE_ORDER[i]].max && !upgradeLock(u, UPGRADE_ORDER[i]);
+  return order.find((i) => ok(i) && !u[UPGRADE_ORDER[i]]) ?? order.find(ok) ?? dockSel;
+}
+
+/** The moment enough salt is in hand, point at the dock and the sale it will make (GDD 8). */
+let lastStage = '';
+function watchFirstGoal() {
+  const p = world.s.players[0];
+  const st = goalStep(world, p);
+  const stage = st ? `${world.s.goal}:${st.stage}` : '';
+  if (st?.stage === 'sell' && lastStage.endsWith(':collect')) {
+    const dock = world.s.buildings.find((b) => b.kind === 'dock')!;
+    const dx = dock.x + dock.w / 2 - p.x;
+    const dy = dock.y + dock.h / 2 - p.y;
+    const dir = DIR_NAME[Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0];
+    notice('ok', `소금 ${p.inv.salt}개 모음`, `${dir}쪽 부두에서 E로 팔면 예상 ${st.have.toLocaleString('ko-KR')}원`, { icon: 'anchor', ms: 5000 });
+  }
+  lastStage = stage;
+}
+
+/** The V label in the key bar: the width now, or nothing before the range upgrade. */
+function widthLabel(): string | null {
+  const p = world.s.players[0];
+  return world.s.upgrades.range ? `폭 ${scrapeWidth(world.s.upgrades, p.narrow)}칸` : null;
 }
 
 /** A new stop in the factory raises one warning banner; Q shows it again (board 20). */
@@ -286,12 +327,13 @@ addEventListener('keydown', (e) => {
           dockSale = { amount: 0, salt: 0, brick: 0, gave: 0 };
           const delivered = world.s.stats.delivered;
           queue.push({ t: 'sell', pid: PID });
-          dockSel = Math.max(0, UPGRADE_ORDER.findIndex((k) => world.s.upgrades[k] < UPGRADES[k].max));
+          dockSel = recommended();
           setMode('dock');
           dockSale.gave = world.s.stats.delivered - delivered;
           refreshPanels();
         } else if (t) queue.push({ t: 'interact', pid: PID });
       }
+      if (code === 'KeyV') queue.push({ t: 'width', pid: PID });
       if (code === 'KeyB') openBuild();
       if (code === 'KeyQ') {
         // Open on the stage the trouble is next to, else on the press (boards 05, 06).
@@ -447,6 +489,7 @@ function frame(now: number) {
       lastSave = now;
     }
     watchFactory(now);
+    watchFirstGoal();
   } else acc = 0;
   void watchSession(now);
   const a = mode === 'play' ? acc / TICK : 1;
@@ -469,7 +512,7 @@ function frame(now: number) {
   });
   while (sales.length && sales[0].t < world.s.time - 60) sales.shift();
   updateHud(world, sales.reduce((n, x) => n + x.amount, 0));
-  renderKeys(mode, held.has('KeyF'));
+  renderKeys(mode, held.has('KeyF'), mode === 'play' ? widthLabel() : null);
   tickNotices();
   if (mode === 'dock' || mode === 'factory' || mode === 'chart') refreshPanels();
   requestAnimationFrame(frame);
