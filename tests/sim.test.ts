@@ -57,8 +57,8 @@ describe('economy formulas (GDD 28)', () => {
     expect([0, 1, 4].map((l) => upgradeStat('magnet', u, l))).toEqual(['1.5칸', '2칸', '3.5칸']);
     expect([0, 3].map((l) => upgradeStat('pole', u, l))).toEqual(['1칸', '4칸']);
     expect([0, 5].map((l) => upgradeStat('boots', u, l))).toEqual(['초당 4칸', '초당 6칸']);
-    expect(upgradeStat('blade', u, 1)).toBe('10칸에서 15개');
-    expect(upgradeStat('sort', { ...u, blade: 1 }, 1)).toBe('10칸에서 25개');
+    expect(upgradeStat('blade', u, 1)).toBe('15개');
+    expect(upgradeStat('sort', { ...u, blade: 1 }, 1)).toBe('25개');
   });
   it('prices buildings as ceil(B × (1 + 0.05n)) with fixed buoys', () => {
     expect(buildCost('press', 1)).toBe(1260);

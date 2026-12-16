@@ -106,7 +106,7 @@ export const yieldPerTile = (u: Upgrades) => 1 + 0.5 * u.blade + u.sort;
 export const capacityOf = (u: Upgrades) => BASE_CAPACITY + 5 * u.belt;
 
 const trim = (n: number) => String(Math.round(n * 100) / 100);
-/** What an upgrade's number reads at a level, with the others as they are: "0.50초", "3칸", "소금 10칸에서 15개". */
+/** What an upgrade's number reads at a level, with the others as they are: "0.50초", "3칸", "15개". */
 export function upgradeStat(key: UpgradeKey, u: Upgrades, level: number): string {
   const at = { ...u, [key]: level };
   switch (key) {
@@ -114,12 +114,18 @@ export function upgradeStat(key: UpgradeKey, u: Upgrades, level: number): string
     case 'range': return `${scrapeWidth(at)}칸`;
     case 'belt': return `${capacityOf(at)}칸`;
     case 'blade':
-    case 'sort': return `10칸에서 ${trim(10 * yieldPerTile(at))}개`;
+    case 'sort': return `${trim(10 * yieldPerTile(at))}개`;
     case 'boots': return `초당 ${trim(BASE_SPEED * (1 + 0.1 * at.boots))}칸`;
     case 'magnet': return `${trim(absorbRadius(at))}칸`;
     case 'pole': return `${reachOf(at)}칸`;
   }
 }
+
+/** What the number in upgradeStat measures. */
+export const UPGRADE_STAT: Record<UpgradeKey, string> = {
+  speed: '타격 간격', range: '채집 폭', belt: '적재량', blade: '소금 10칸 수확',
+  boots: '이동 속도', magnet: '자동 회수 반경', pole: '전방 도달 거리', sort: '소금 10칸 수확',
+};
 
 /** Building price with n of the same kind already owned: ceil(B × (1 + 0.05n)); buoys fixed (GDD 28). */
 export function buildCost(kind: BuildKind, owned: number): number {

@@ -402,9 +402,12 @@ addEventListener('keydown', (e) => {
       break;
     }
     case 'dock': {
+      // Two columns of cards (board 37): up and down move a row, left and right a column.
       const n = UPGRADE_ORDER.length;
-      if (code === 'ArrowUp' || code === 'KeyW') dockSel = (dockSel + n - 1) % n;
-      if (code === 'ArrowDown' || code === 'KeyS') dockSel = (dockSel + 1) % n;
+      if (code === 'ArrowUp' || code === 'KeyW') dockSel = (dockSel + n - 2) % n;
+      if (code === 'ArrowDown' || code === 'KeyS') dockSel = (dockSel + 2) % n;
+      if (code === 'ArrowLeft' || code === 'KeyA') dockSel = (dockSel + n - 1) % n;
+      if (code === 'ArrowRight' || code === 'KeyD') dockSel = (dockSel + 1) % n;
       if (code === 'KeyE' && !e.repeat) {
         queue.push({ t: 'buy', pid: PID, key: UPGRADE_ORDER[dockSel] });
         flushPaused();

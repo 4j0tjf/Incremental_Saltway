@@ -1,6 +1,6 @@
 import {
-  BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, PRICE, UPGRADE_ORDER, UPGRADES, upgradeCost,
-  upgradeLock, upgradeStat, type BuildKind, type UpgradeKey,
+  BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, UPGRADE_ORDER, UPGRADES, upgradeCost,
+  absorbRadius, reachOf, scrapeWidth, UPGRADE_STAT, upgradeLock, upgradeStat, type BuildKind, type UpgradeKey,
 } from '../sim/data';
 import { DX, DY, type Building, type World } from '../sim/types';
 import { buildingAt, capacity, diagnose, goalStep, intakeRate, invTotal, josa, priceOf, traceSegment, utilization } from '../sim/world';
@@ -93,7 +93,7 @@ const KEYS: Record<Mode, [string, string, string?][]> = {
   play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['V', '폭'], ['E', '상호작용'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
   build: [['1~5', '설비'], ['WASD', '이동'], ['R', '회전'], ['E', '설치'], ['X', '철거'], ['Esc', '취소']],
   factory: [['← →', '설비 선택'], ['E', '위치 표시'], ['Esc', '닫기']],
-  dock: [['↑↓', '장비 선택'], ['E', '구입'], ['Esc', '닫기']],
+  dock: [['방향키', '선택'], ['E', '구입'], ['Esc', '닫기']],
   pause: [['↑↓', '선택'], ['E', '확인'], ['Space', '계속하기']],
   guide: [['Esc', '돌아가기']],
   chart: [['Tab', '해도 닫기'], ['Esc', '돌아가기']],
@@ -339,55 +339,87 @@ export interface DockSale {
   gave: number;
 }
 
-// Stand-ins from the existing icon set until the #7 upgrade icons arrive.
+// Icons as on board 37; the salt-crystal sprite stands for sorting.
 const UP_ICON: Record<UpgradeKey, string> = {
-  speed: 'clock', range: 'rake', belt: 'box', blade: 'salt', boots: 'wave', magnet: 'bolt', pole: 'flag', sort: 'gear',
+  speed: 'icons/clock.svg', range: 'icons/rake.svg', belt: 'icons/box.svg', blade: 'icons/salt.svg',
+  boots: 'icons/wave.svg', magnet: 'icons/gear.svg', pole: 'icons/rake.svg', sort: 'art/crystals.svg',
+};
+const UP_HINT: Record<UpgradeKey, string> = {
+  speed: '같은 시간에 더 많이 긁어요.',
+  range: 'V로 한 칸씩 팔 수도 있어요.',
+  belt: '한 번 왕복에 더 많이 날라요.',
+  blade: '두 칸마다 소금 1개를 더 얻어요.',
+  boots: '부두와 작업지를 더 빨리 오가요.',
+  magnet: '멀리서 부서진 소금도 바로 가방에 들어와요.',
+  pole: '앞쪽의 가장 가까운 소금 칸까지 닿아요. 건물 너머는 닿지 않아요.',
+  sort: '직접 깬 칸마다 소금 1개를 더 얻어요.',
 };
 
-/** "10칸에서 15개" after "10칸에서 10개" reads "15개": drop the words both share. */
-function afterPart(now: string, after: string): string {
-  const a = now.split(' ');
-  const b = after.split(' ');
-  let i = 0;
-  while (i < a.length - 1 && i < b.length - 1 && a[i] === b[i]) i++;
-  return b.slice(i).join(' ');
+/** "1칸" → "3칸" reads "1 → 3칸", "초당 4칸" → "초당 4.4칸" reads "초당 4 → 4.4칸" (board 37). */
+export function statChange(now: string, after: string): string {
+  const re = /^(.*?)(\d+(?:\.\d+)?)(.*)$/;
+  const a = re.exec(now);
+  const b = re.exec(after);
+  if (!a || !b || a[1] !== b[1] || a[3] !== b[3]) return `${now} → ${after}`;
+  return `${a[1]}${a[2]} → ${b[2]}${a[3]}`;
+}
+
+/** Tiles for the detail preview: the player and the cells the upgrade reaches, on a 7 × 3 patch of salt. */
+function preview(w: World, k: UpgradeKey, level: number): string {
+  const u = { ...w.s.upgrades, [k]: level };
+  let me = -1;
+  const lit = new Set<number>();
+  if (k === 'range') for (let i = 0; i < scrapeWidth(u); i++) lit.add(7 + 3 - (scrapeWidth(u) - 1) / 2 + i);
+  else if (k === 'pole') {
+    me = 7;
+    lit.add(7 + reachOf(u));
+  } else if (k === 'magnet') {
+    me = 10;
+    for (let i = 0; i < 21; i++) if (i !== me && Math.hypot((i % 7) - 3, Math.floor(i / 7) - 1) <= absorbRadius(u) + 1e-9) lit.add(i);
+  } else return '';
+  const cells = Array.from({ length: 21 }, (_, i) => `<i class="${lit.has(i) ? 'lit' : ''}">${i === me ? '<img src="art/player-1.svg" alt="">' : ''}</i>`);
+  return `<div class="tiles">${cells.join('')}</div>`;
 }
 
 export function renderDock(w: World, sel: number, sale: DockSale) {
   const { s } = w;
+  // Header: what the trip sold, then the money (board 37 "판매 후 잔액").
+  const sold: string[] = [];
+  if (sale.salt) sold.push(`소금 ${sale.salt}개`);
+  if (sale.brick) sold.push(`소금벽돌 ${sale.brick}장`);
   const parts: string[] = [];
-  if (sale.salt) parts.push(`소금 ${sale.salt}개 × ${PRICE.salt}원`);
-  if (sale.brick) parts.push(`소금벽돌 ${sale.brick}장 × ${PRICE.brick}원`);
+  if (sold.length) parts.push(`${sold.join(' · ')} 판매 +${won(sale.amount)}`);
   if (sale.gave) parts.push(`벽돌 ${sale.gave}장 공공 납품`);
-  const summary = sale.amount || sale.gave
-    ? `<b>${icon('coin', 26)}직접 판매 완료 <em>+${won(sale.amount)}</em></b><span>${parts.join(' · ')}</span>`
-    : `<b>${icon('box', 26)}팔 짐이 없어요</b><span>소금을 긁어 오면 여기서 한 번에 팝니다.</span>`;
-  // Eight rows: name and effect, the number now → after buying, level, price (GDD 11, 22).
-  const rows = UPGRADE_ORDER.map((k, i) => {
+  const head = parts.length ? `${parts.join(' · ')}　판매 후 잔액 ${won(s.money)}` : `보유 자금 ${won(s.money)}`;
+  const cards = UPGRADE_ORDER.map((k, i) => {
     const d = UPGRADES[k];
     const lv = s.upgrades[k];
     const max = lv >= d.max;
     const lock = upgradeLock(s.upgrades, k);
     const cost = upgradeCost(k, lv);
-    const now = upgradeStat(k, s.upgrades, lv);
-    const change = max ? now : lock ? lock : `${now} → <b>${afterPart(now, upgradeStat(k, s.upgrades, lv + 1))}</b>`;
-    const price = max ? '최대' : lock ? '잠김' : won(cost);
-    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}">${icon(UP_ICON[k], 28)}<span><b>${d.name}</b><small>${d.per}</small></span><span class="chg">${change}</span><span class="lv">${lv} / ${d.max}</span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${price}</b></div>`;
+    const sub = lock ? `${UPGRADES[d.needs!].name} 필요` : `${lv} / ${d.max}`;
+    const price = max ? '최대' : won(cost);
+    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}"><img src="${UP_ICON[k]}" alt=""><span><b>${d.name}</b><small>${sub}</small></span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${price}</b></div>`;
   }).join('');
   const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
   const d = UPGRADES[k];
   const lv = s.upgrades[k];
+  const max = lv >= d.max;
   const cost = upgradeCost(k, lv);
   const lock = upgradeLock(s.upgrades, k);
+  const next = max ? lv : lv + 1;
+  const now = upgradeStat(k, s.upgrades, lv);
+  const change = max ? now : statChange(now, upgradeStat(k, s.upgrades, next));
+  const pic = preview(w, k, next) || `<div class="big">${change}</div>`;
+  const detail = `<div class="detail"><h3>${d.name}　${max ? '최대 단계' : `${next}단계`}</h3><div class="pic">${pic}</div>
+    <div class="stat"><img src="${UP_ICON[k]}" alt="">${UPGRADE_STAT[k]}<b>${change}</b></div><p>${lock ? `${lock}.` : UP_HINT[k]}</p></div>`;
   let btn: string;
-  if (lv >= d.max) btn = `<div class="btn go off">${d.name} · 최대 단계</div>`;
+  if (max) btn = `<div class="btn go off">${d.name} · 최대 단계</div>`;
   else if (lock) btn = `<div class="btn go off">${d.name} · ${lock}</div>`;
-  else if (s.money < cost) btn = `<div class="btn go off">${d.name} · ${won(cost - s.money)} 모자라요</div>`;
-  else btn = `<div class="btn go">${keycap('E')}${d.name} ${lv + 1}단계 구입 · 잔액 ${won(s.money - cost)}</div>`;
-  set('modal', `<h2>${icon('anchor')}흰부두 하역장<span class="pill">보유 자금 ${won(s.money)}</span></h2>
-    <div class="sale">${summary}</div>
-    <h4>흰부두 강화 8종</h4>
-    <div class="ups shop">${rows}</div>
+  else if (s.money < cost) btn = `<div class="btn go off">${won(cost)}에 구입 · ${won(cost - s.money)} 모자라요</div>`;
+  else btn = `<div class="btn go">${keycap('E')}${won(cost)}에 구입 · 잔액 ${won(s.money - cost)}</div>`;
+  set('modal', `<h2>${icon('anchor')}흰부두 장비 상점<span class="note">${head}</span></h2>
+    <div class="shop"><div class="cards">${cards}</div>${detail}</div>
     ${btn}`);
 }
 
