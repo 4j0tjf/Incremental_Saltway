@@ -4,11 +4,14 @@ import { T, type SimState } from '../sim/types';
 
 export type Bank = 'ground' | 'grass' | 'salt' | 'flat' | null;
 
+/** Village ground by row: grass behind the houses, mixed under the fences, sand on the road and islands. */
+export type Field = 'grass' | 'mixed' | 'sand';
+
 export interface TileLook {
   type: number;
-  grass: boolean;
-  variant: number; // 0..3, for subtle texture changes
-  /** Water: which land is north of it, so the inner wall of that bank shows. */
+  field: Field;
+  variant: number; // 0..3, picks a sheet variant from the tile hash
+  /** Water and scraped flats: which land is north of it, so the inner wall of that bank shows. */
   northBank: Bank;
   westEdge: boolean;
   eastEdge: boolean;
@@ -16,9 +19,8 @@ export interface TileLook {
   closed: number;
   /** Salt: a crystal cluster stands on hard (3) crust, so hardness shows before the first hit. */
   crystal: boolean;
-  /** Salt: whether its south front face shows (no salt in front of it). */
-  frontFace: boolean;
-  topEdge: boolean;
+  /** Ground: sides that meet salt crust, N=1 E=2 S=4 W=8. Picks one of the 16 sand edges (design/art/ground.svg). */
+  saltSides: number;
   hardness: number;
   damage: number; // 0..1
   crack: boolean;
@@ -28,10 +30,12 @@ export interface TileLook {
 
 const isWater = (t: number) => t === T.Sea || t === T.Canal;
 
-function bankOf(t: number, grass: boolean): Bank {
+export const fieldAt = (y: number): Field => (y <= 3 ? 'grass' : y === 4 ? 'mixed' : 'sand');
+
+function bankOf(t: number, y: number): Bank {
   if (t === T.Salt) return 'salt';
   if (t === T.Flat) return 'flat';
-  if (t === T.Ground || t === T.Spring) return grass ? 'grass' : 'ground';
+  if (t === T.Ground || t === T.Spring) return fieldAt(y) === 'sand' ? 'ground' : 'grass';
   return null;
 }
 
@@ -63,19 +67,19 @@ export function lookAt(s: SimState, x: number, y: number): TileLook {
   const at = (i: number, j: number) => (i < 0 || j < 0 || i >= s.w || j >= s.h ? -1 : s.tile[j * s.w + i]);
   const k = y * s.w + x;
   const t = s.tile[k];
-  const grass = y <= 5;
   const north = at(x, y - 1);
+  const ground = t === T.Ground || t === T.Spring;
+  const salt = (i: number, j: number) => at(i, j) === T.Salt;
   return {
     type: t,
-    grass,
-    variant: (x * 7 + y * 13) & 3,
-    northBank: isWater(t) && north >= 0 && !isWater(north) ? bankOf(north, y - 1 <= 5) : null,
+    field: fieldAt(y),
+    variant: (hash(x, y) >>> 3) & 3,
+    northBank: (isWater(t) || t === T.Flat) && north >= 0 && !isWater(north) ? bankOf(north, y - 1) : null,
     closed: isWater(t) ? closedSides(at, x, y) : 0,
     crystal: t === T.Salt && s.hard[k] >= 3 && hash(x, y) % 5 < 2,
     westEdge: isWater(t) && at(x - 1, y) >= 0 && !isWater(at(x - 1, y)),
     eastEdge: isWater(t) && at(x + 1, y) >= 0 && !isWater(at(x + 1, y)),
-    frontFace: t === T.Salt && at(x, y + 1) !== T.Salt,
-    topEdge: t === T.Salt && north !== T.Salt,
+    saltSides: ground ? (salt(x, y - 1) ? 1 : 0) | (salt(x + 1, y) ? 2 : 0) | (salt(x, y + 1) ? 4 : 0) | (salt(x - 1, y) ? 8 : 0) : 0,
     hardness: s.hard[k],
     damage: t === T.Salt && s.hard[k] ? s.dmg[k] / s.hard[k] : 0,
     crack: s.crack[k] === 1,

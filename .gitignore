@@ -1,2 +1,4 @@
 node_modules/
 dist/
+# Accounts and password hashes on the server PC
+server/data/

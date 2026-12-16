@@ -42,6 +42,49 @@ function crackPath(): [number, number][] {
   return out;
 }
 
+/** Village props (design/art/village.svg), by cell. */
+export const PROP = { fence: 0, post: 1, fenceL: 2, fenceR: 3, cornerL: 4, cornerR: 5, flowers: 6, bush: 7, garden: 8, rock: 9, sign: 10, lamp: 11 } as const;
+
+/**
+ * 흰부두 village along the north strip and the coast path (boards 11, 18, 23): houses behind a fence,
+ * trees, a garden, lamps, flowers by the road, crates by the path and a boat beside the pier.
+ * It never changes, so loading a save lays it out again.
+ */
+export function villageDecor(): Decor[] {
+  const out: Decor[] = [];
+  const add = (kind: Decor['kind'], x: number, y: number, w = 1, h = 1, variant = 0) => out.push({ kind, x, y, w, h, variant });
+  add('house', 7, 2, 4, 2, 0);
+  add('house', 20, 2, 4, 2, 1);
+  add('house', 37, 2, 3, 2, 0);
+  add('house', 48, 2, 3, 2, 1);
+  ([[5, 2, 0], [13, 2, 1], [16, 3, 0], [27, 2, 1], [31, 3, 0], [34, 2, 1], [43, 3, 0], [45, 2, 1], [54, 3, 0], [57, 2, 1], [61, 3, 0]] as const)
+    .forEach(([x, y, v]) => add('tree', x, y, 1, 1, v));
+  add('prop', 25, 3, 1, 1, PROP.garden);
+  add('prop', 26, 3, 1, 1, PROP.garden);
+  add('prop', 41, 3, 1, 1, PROP.garden);
+  // Fences in front of the houses, with lamps in the gaps.
+  for (const [a, b] of [[6, 17], [20, 30], [36, 42], [47, 52]]) {
+    for (let x = a; x <= b; x++) add('prop', x, 4, 1, 1, x === a ? PROP.fenceL : x === b ? PROP.fenceR : PROP.fence);
+  }
+  for (const x of [19, 33, 45]) add('prop', x, 4, 1, 1, PROP.lamp);
+  for (const x of [8, 14, 23, 28, 39, 50, 58]) add('prop', x, 5, 1, 1, PROP.flowers);
+  add('prop', 60, 4, 1, 1, PROP.bush);
+  add('prop', 35, 4, 1, 1, PROP.bush);
+  // The coast path down to the pier.
+  add('crate', 5, 4, 1, 1, 2);
+  add('crate', 3, 13, 1, 1, 0);
+  add('crate', 3, 12, 1, 1, 1);
+  add('prop', 4, 15, 1, 1, PROP.sign);
+  add('crate', 4, 24, 1, 1, 1);
+  add('prop', 3, 30, 1, 1, PROP.rock);
+  add('prop', 4, 36, 1, 1, PROP.rock);
+  add('boat', 0, 22, 2, 1, 0);
+  return out;
+}
+
+/** Decor the player walks through: flowers only. */
+export const decorSolid = (o: Decor) => !(o.kind === 'prop' && o.variant === PROP.flowers);
+
 export function generateMap(seed: number): Pick<SimState, 'w' | 'h' | 'tile' | 'hard' | 'dmg' | 'crack' | 'decor'> {
   const w = MAP_W;
   const h = MAP_H;
@@ -84,16 +127,7 @@ export function generateMap(seed: number): Pick<SimState, 'w' | 'h' | 'tile' | '
     }
   }
 
-  const decor: Decor[] = [
-    { kind: 'house', x: 7, y: 1, w: 4, h: 2, variant: 0 },
-    { kind: 'house', x: 20, y: 1, w: 4, h: 2, variant: 1 },
-    { kind: 'house', x: 37, y: 1, w: 3, h: 2, variant: 0 },
-  ];
-  const trees: [number, number][] = [
-    [13, 2], [15, 4], [26, 3], [30, 1], [33, 4], [44, 2], [47, 4], [52, 1], [57, 3], [61, 2], [5, 3],
-  ];
-  trees.forEach(([x, y], i) => decor.push({ kind: 'tree', x, y, w: 1, h: 1, variant: i % 2 }));
-  decor.push({ kind: 'crate', x: 3, y: 13, w: 1, h: 1, variant: 0 }, { kind: 'crate', x: 4, y: 24, w: 1, h: 1, variant: 1 });
+  const decor = villageDecor();
 
   return { w, h, tile, hard, dmg, crack, decor };
 }

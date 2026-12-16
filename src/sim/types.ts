@@ -61,7 +61,7 @@ export interface Flow {
 }
 
 export interface Decor {
-  kind: 'house' | 'tree' | 'crate';
+  kind: 'house' | 'tree' | 'crate' | 'prop' | 'boat';
   x: number;
   y: number;
   w: number;
@@ -124,15 +124,15 @@ export type GameEvent =
   | { type: 'break'; k: number; n: number }
   | { type: 'water'; k: number }
   | { type: 'full' }
-  | { type: 'sale'; amount: number; auto: boolean }
+  | { type: 'sale'; amount: number; auto: boolean; salt?: number; brick?: number }
   | { type: 'deliver'; count: number }
   | { type: 'take'; item: Item; count: number }
   | { type: 'deposit'; item: Item; count: number }
-  | { type: 'built'; kind: BuildKind }
+  | { type: 'built'; kind: BuildKind; id: number }
   | { type: 'demolished'; refund: number }
   | { type: 'bought'; key: UpgradeKey; level: number }
   | { type: 'error'; text: string }
-  | { type: 'firstAuto' }
+  | { type: 'firstAuto'; text: string }
   | { type: 'goal'; index: number }
   | { type: 'win' };
 

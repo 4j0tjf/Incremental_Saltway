@@ -91,15 +91,17 @@ function apply(w: World, c: Command) {
         w.events.push({ type: 'deliver', count: give });
       }
       let amount = 0;
+      const sold = { salt: 0, brick: 0 };
       for (const item of ['salt', 'brick'] as Item[]) {
-        amount += (p.inv[item] + s.recovery[item]) * PRICE[item];
+        sold[item] = p.inv[item] + s.recovery[item];
+        amount += sold[item] * PRICE[item];
         p.inv[item] = 0;
         s.recovery[item] = 0;
       }
       if (amount > 0) {
         s.money += amount;
         s.stats.earned += amount;
-        w.events.push({ type: 'sale', amount, auto: false });
+        w.events.push({ type: 'sale', amount, auto: false, ...sold });
       }
       break;
     }
@@ -111,12 +113,13 @@ function apply(w: World, c: Command) {
       }
       const def = BUILD[c.kind];
       s.money -= r.cost;
+      const id = s.nextId++;
       s.buildings.push({
-        id: s.nextId++, kind: c.kind, x: c.x, y: c.y, w: def.w, h: def.h, dir: c.dir,
+        id, kind: c.kind, x: c.x, y: c.y, w: def.w, h: def.h, dir: c.dir,
         inp: emptyInv(), out: emptyInv(), prog: 0, busy: false, status: 'idle', paid: r.cost, ...freshHist(w.s.time),
       });
       rebuild(w);
-      w.events.push({ type: 'built', kind: c.kind });
+      w.events.push({ type: 'built', kind: c.kind, id });
       break;
     }
     case 'demolish': {
@@ -312,7 +315,8 @@ function produce(w: World, dt: number) {
           b.prog -= SHIP_TIME;
           const item: Item = b.inp.brick > 0 ? 'brick' : 'salt';
           b.inp[item]--;
-          if (item === 'brick' && s.stats.delivered < GOAL_BRICKS) {
+          const hand = item === 'brick' && s.stats.delivered < GOAL_BRICKS;
+          if (hand) {
             s.stats.delivered++;
             w.events.push({ type: 'deliver', count: 1 });
           } else {
@@ -323,7 +327,7 @@ function produce(w: World, dt: number) {
           }
           if (!s.stats.firstAutoSale) {
             s.stats.firstAutoSale = true;
-            w.events.push({ type: 'firstAuto' });
+            w.events.push({ type: 'firstAuto', text: hand ? '첫 자동 납품 · 벽돌 1장' : `첫 자동 매출 +${PRICE[item]}원` });
           }
         }
         break;

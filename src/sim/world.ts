@@ -1,5 +1,5 @@
 import { BUILD, buildCost, BASE_CAPACITY, INTERACT_RANGE, ITEM_NAME, PRESS_IN_CAP, SEGMENT_MAX, SHIP_CAP, WHEEL_MIN_WATER, type BuildKind, type Item } from './data';
-import { DOCK, generateMap, START } from './map';
+import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
 
 export const emptyInv = (): Inv => ({ salt: 0, brick: 0 });
@@ -40,6 +40,14 @@ export function createWorld(s: SimState = createState()): World {
     if (!Array.isArray(b.busyHist) || b.busyHist.length !== 60 || !Array.isArray(b.recvHist) || b.recvHist.length !== 60) Object.assign(b, freshHist(s.time));
     if (typeof b.born !== 'number') b.born = s.time;
   }
+  // The village is fixed scenery: lay out the current one, leaving room for whatever already stands there.
+  const taken = new Set<number>();
+  for (const b of s.buildings) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) taken.add(y * s.w + x);
+  for (const p of s.players) taken.add(Math.floor(p.y) * s.w + Math.floor(p.x));
+  s.decor = villageDecor().filter((o) => {
+    for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) if (taken.has(y * s.w + x)) return false;
+    return true;
+  });
   const w: World = { s, d: emptyDerived(s), events: [], dirty: true };
   rebuild(w);
   return w;
@@ -69,6 +77,7 @@ export function rebuild(w: World) {
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) d.occ[idx(s, x, y)] = b.id;
   }
   for (const o of s.decor) {
+    if (!decorSolid(o)) continue;
     for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) d.decorBlock[idx(s, x, y)] = 1;
   }
   w.d = d;
@@ -299,6 +308,8 @@ export interface Problem {
   /** Which link of intake → press → shipper is cut: 0, 1, or null. */
   link: 0 | 1 | null;
   item: Item;
+  /** The one-line warning banner for it (board 20). */
+  notice: { title: string; text: string };
 }
 
 /** The first thing stopping the factory, worded as what to do about it. */
@@ -319,6 +330,7 @@ export function diagnose(w: World): Problem | null {
       backlog ??= {
         title: `${josa(BUILD[target.kind as BuildKind].name, '이', '가')} 가득 찼어요`,
         text: `${josa(ITEM_NAME[item], '이', '가')} 앞에서 기다리고 있어요. 다음 공정이 멈췄는지 확인하세요.`,
+        notice: { title: '공정 대기', text: `${BUILD[target.kind as BuildKind].name} 앞 ${ITEM_NAME[item]} 대기` },
         mark: target.id, link, item,
       };
       continue;
@@ -338,12 +350,14 @@ export function diagnose(w: World): Problem | null {
         title: d === (seg.dir + 2) % 4 ? '부표가 반대 방향을 향하고 있어요' : '부표 방향이 어긋났어요',
         text: `${where} 부표를 ${DIR_NAME[d]}쪽으로 돌리세요. 연결이 복구되면 저장된 ${josa(ITEM_NAME[item], '이', '가')} 이동합니다.`,
         mark: id, link, item,
+        notice: { title: '운송 중단', text: `${where} 부표 방향 확인` },
       };
     }
     return {
       title: '물길 끝에 받을 곳이 없어요',
       text: `${where} 부표가 보낸 ${josa(ITEM_NAME[item], '이', '가')} 멈췄어요. 방향을 바꾸거나 끝에 설비를 놓으세요.`,
       mark: id, link, item,
+      notice: { title: '운송 중단', text: `${where} 물길 끝 확인` },
     };
   }
   if (backlog) return backlog;
@@ -354,6 +368,7 @@ export function diagnose(w: World): Problem | null {
       title: '내보낼 부표가 없어요',
       text: `${BUILD[b.kind as BuildKind].name} 옆 물길에 방향 부표를 놓아 ${josa(ITEM_NAME[item], '을', '를')} 보내세요.`,
       mark: b.id, link: b.kind === 'intake' ? 0 : 1, item,
+      notice: { title: '출구 없음', text: `${BUILD[b.kind as BuildKind].name} 옆에 부표 놓기` },
     };
   }
   if (s.power.ratio < 1) {
@@ -362,6 +377,7 @@ export function diagnose(w: World): Problem | null {
       title: '전력이 부족해요',
       text: `설비가 ${s.power.demand}kW를 쓰는데 물레는 ${s.power.supply}kW를 만들어요. 물레를 더 놓으세요.`,
       mark: wheel?.id ?? 0, link: null, item: 'salt',
+      notice: { title: '전력 부족', text: `사용 ${s.power.demand}kW · 공급 ${s.power.supply}kW` },
     };
   }
   return null;

@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>소금길 · 프로토타입</title>
-<meta name="claude:search" content="Playable browser prototype of Saltway (소금길), a 2D 3/4 top-down incremental factory game. Scrape salt flats with the keyboard so the scraped tiles flood into canals, sell salt at the dock, buy upgrades, then build an intake, waterwheel, press, buoys and shipper so bricks flow along the canals and sell on their own. Placeholder pixel shapes on sand, white salt and teal water, with paper-style panels. Also called a factory or idle game prototype.">
+<meta name="claude:search" content="Playable browser prototype of Saltway (소금길), a 2D 3/4 top-down incremental factory game. Sign in, pick a nickname, then scrape salt flats with the keyboard so the scraped tiles flood into canals, sell salt at the wharf, buy upgrades, and build an intake, waterwheel, press, buoys and shipper so bricks float along the canals and sell on their own. Pixel-art village, salt pan, canals and machines with paper-style panels, sea chart, pause menu and notices. Also called a factory or idle game prototype.">
 <link rel="stylesheet" href="./src/ui/style.css">
 </head>
 <body>
 <div id="stage">
   <canvas id="view" aria-label="게임 화면"></canvas>
 
-  <div id="loc" class="frame row"><img src="icons/anchor.svg" alt="">흰부두 <span class="tag">혼자 하기</span></div>
-  <div id="status" class="frame idle">공장 없음</div>
-  <div id="res" class="frame">
+  <div id="loc" class="frame row hud"><img src="icons/anchor.svg" alt="">흰부두 <span class="tag">혼자 하기</span></div>
+  <div id="status" class="frame idle hud">공장 없음</div>
+  <div id="res" class="frame hud">
     <div class="row">
       <span class="row"><img src="icons/coin.svg" alt="">보유 자금 <b id="money">0원</b></span>
       <span class="sep"></span>
@@ -21,13 +21,12 @@
     </div>
     <div class="sub"><span id="rate">분당 소금층 0칸</span><span id="carry">소금 0 · 벽돌 0</span></div>
   </div>
-  <div id="goal" class="frame"></div>
-  <div id="keys" class="frame"></div>
-  <div id="toast"></div>
+  <div id="goal" class="frame hud"></div>
+  <div id="keys" class="frame hud"></div>
+  <div id="toast" aria-live="polite"></div>
   <div id="sheet" class="frame hidden"></div>
   <div id="modal" class="frame hidden"></div>
-  <div id="pausebox" class="frame hidden"><b>일시정지</b>Space 계속 · M 소리 켜기/끄기</div>
-  <div id="menu"></div>
+  <div id="login" class="hidden"></div>
 </div>
 <noscript>이 게임은 JavaScript가 필요합니다.</noscript>
 <script type="module" src="./src/main.ts"></script>

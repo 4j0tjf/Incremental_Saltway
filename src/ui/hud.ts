@@ -1,21 +1,26 @@
 import {
-  BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, ITEM_NAME, PRESS_OUT_CAP, UPGRADE_ORDER, UPGRADES, upgradeCost,
-  type BuildKind,
+  BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, PRICE, UPGRADE_ORDER, UPGRADES, upgradeCost,
+  type BuildKind, type UpgradeKey,
 } from '../sim/data';
 import { DX, DY, type Building, type World } from '../sim/types';
 import { buildingAt, capacity, diagnose, intakeRate, invTotal, josa, priceOf, traceSegment, utilization } from '../sim/world';
 import type { BuildCursor } from '../render/renderer';
+import { CHART } from '../render/minimap';
 
 const $ = (id: string) => document.getElementById(id)!;
 const won = (n: number) => `${Math.floor(n).toLocaleString('ko-KR')}원`;
+const num = (n: number) => Math.floor(n).toLocaleString('ko-KR');
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const cache = new Map<string, string>();
 function set(id: string, html: string, prop: 'innerHTML' | 'textContent' = 'innerHTML') {
   if (cache.get(id) === html) return;
   cache.set(id, html);
   $(id)[prop] = html;
 }
+const icon = (name: string, size = 28) => `<img src="icons/${name}.svg" alt="" width="${size}" height="${size}">`;
+const keycap = (k: string) => `<span class="key">${k}</span>`;
 
-export type Mode = 'menu' | 'play' | 'build' | 'factory' | 'dock' | 'pause' | 'chart';
+export type Mode = 'login' | 'play' | 'build' | 'factory' | 'dock' | 'pause' | 'guide' | 'chart' | 'complete';
 
 const ICON: Record<string, string> = { intake: 'pump', wheel: 'gear', press: 'press', buoy: 'buoy', shipper: 'dock', dock: 'anchor' };
 const DIR_NAME = ['↑ 북쪽', '→ 동쪽', '↓ 남쪽', '← 서쪽'];
@@ -25,7 +30,7 @@ export function factoryStatus(w: World): { cls: string; text: string } {
   const machines = s.buildings.filter((b) => b.kind !== 'dock' && b.kind !== 'buoy');
   if (!machines.length) return { cls: 'idle', text: '공장 없음' };
   const problem = diagnose(w);
-  if (problem) return { cls: 'stop', text: problem.title === '전력이 부족해요' ? '전력 부족' : '운송 중단' };
+  if (problem) return { cls: 'stop', text: problem.notice.title };
   if (machines.some((b) => (b.kind === 'press' || b.kind === 'shipper') && b.status === 'ok')) return { cls: 'ok', text: '공장 가동 중' };
   return { cls: 'idle', text: '공장 대기' };
 }
@@ -35,9 +40,9 @@ const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i st
 function goalHtml(w: World): string {
   const { s } = w;
   const g = s.goal;
-  const head = (t: string) => `<h3><img src="icons/flag.svg" alt="">${t}</h3>`;
+  const head = (t: string) => `<h3>${icon('flag', 26)}${t}</h3>`;
   const money = (target: number, hint: string) =>
-    `${head(GOALS[g])}<div class="line"><span><img src="icons/coin.svg" alt="" width="20" height="20" style="vertical-align:-4px"> 목표 금액</span><b>${s.money.toLocaleString('ko-KR')} / ${won(target)}</b></div>${bar(s.money, target)}<div class="hint">${hint}</div>`;
+    `${head(GOALS[g])}<div class="line"><span>${icon('coin', 20)} 목표 금액</span><b>${num(s.money)} / ${won(target)}</b></div>${bar(s.money, target)}<div class="hint">${hint}</div>`;
   switch (g) {
     case 0: return money(upgradeCost('blade', 0), '소금을 긁어 부두에서 E로 팔고, 넓은 날을 산다.');
     case 1: return money(upgradeCost('boots', 0), '푸른 균열을 따라가면 단단한 층을 피할 수 있다.');
@@ -46,8 +51,8 @@ function goalHtml(w: World): string {
     case 4: return money(priceOf(w, 'press'), '물길 옆 땅에 놓는다. 소금 2개로 벽돌 1장을 만든다.');
     case 5: return `${head(GOALS[g])}<div class="hint">취수기 옆 물길에 부표를 놓고 R로 방향을 맞춘다. 부표 줄의 끝이 압축기에 닿으면 소금이 흘러간다.</div>`;
     case 6: return money(priceOf(w, 'shipper'), '압축기 옆에 부표를 하나 더 놓아 벽돌을 선적대로 보낸다.');
-    case 7: return `${head(GOALS[g])}<div class="line"><span>소금층 제거</span><b>${Math.min(s.stats.removed, GOAL_REMOVE).toLocaleString('ko-KR')} / ${GOAL_REMOVE.toLocaleString('ko-KR')}</b></div>${bar(s.stats.removed, GOAL_REMOVE, 'green')}<div class="line"><span>벽돌 납품</span><b>${s.stats.delivered} / ${GOAL_BRICKS}</b></div>${bar(s.stats.delivered, GOAL_BRICKS)}`;
-    default: return `${head('흰부두 복구 완료')}<div class="hint">갈대만 수문이 열렸다. 프로토타입은 여기까지다. 공장은 계속 돌아간다.</div>`;
+    case 7: return `${head(GOALS[g])}<div class="line"><span>${icon('salt', 20)} 소금층 제거</span><b>${num(Math.min(s.stats.removed, GOAL_REMOVE))} / ${num(GOAL_REMOVE)}</b></div>${bar(s.stats.removed, GOAL_REMOVE, 'green')}<div class="line"><span>${icon('brick', 20)} 벽돌 납품</span><b>${s.stats.delivered} / ${GOAL_BRICKS}</b></div>${bar(s.stats.delivered, GOAL_BRICKS)}`;
+    default: return `${head('흰부두 개척 완료')}<div class="hint">갈대만 항로가 열렸다. 프로토타입은 여기까지다. 공장은 계속 돌아간다.</div>`;
   }
 }
 
@@ -69,32 +74,95 @@ export function updateHud(w: World, incomePerMin: number) {
 
 /** Key, label, optional icon. The bar shows only what the current task can use (GDD 9). */
 const KEYS: Record<Mode, [string, string, string?][]> = {
-  menu: [['↑↓', '선택'], ['E', '확인']],
+  login: [],
   play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['E', '상호작용'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
-  build: [['WASD', '위치 이동'], ['← →', '건물'], ['R', '회전'], ['E', '설치'], ['X', '철거'], ['Esc', '취소']],
+  build: [['1~5', '설비'], ['WASD', '이동'], ['R', '회전'], ['E', '설치'], ['X', '철거'], ['Esc', '취소']],
   factory: [['← →', '설비 선택'], ['E', '위치 표시'], ['Esc', '닫기']],
-  dock: [['↑↓', '선택'], ['E', '구입'], ['Esc', '닫기']],
-  pause: [['Space', '계속'], ['M', '소리']],
-  chart: [['Tab', '닫기'], ['Esc', '닫기']],
+  dock: [['↑↓', '장비 선택'], ['E', '구입'], ['Esc', '닫기']],
+  pause: [['↑↓', '선택'], ['E', '확인'], ['Space', '계속하기']],
+  guide: [['Esc', '돌아가기']],
+  chart: [['Tab', '해도 닫기'], ['Esc', '돌아가기']],
+  complete: [['Esc', '흰부두에 머물기']],
 };
 
+/** In play the bar is paper; over a window it turns dark like the boards' key guide (boards 11, 12, 18). */
 export function renderKeys(mode: Mode, scraping: boolean) {
-  set('keys', KEYS[mode].map(([k, t, icon]) => `<span class="${k === 'F' && scraping ? 'on' : ''}"><span class="key">${k}</span>${icon ? `<img src="icons/${icon}.svg" alt="">` : ''}${t}</span>`).join(''));
+  const keys = $('keys');
+  const dark = mode !== 'play' && mode !== 'build';
+  if (keys.classList.contains('dark') !== dark) keys.classList.toggle('dark', dark);
+  set('keys', KEYS[mode].map(([k, t, ic]) => `<span class="${k === 'F' && scraping ? 'on' : ''}">${keycap(k)}${ic ? `<img src="icons/${ic}.svg" alt="">` : ''}${t}</span>`).join(''));
 }
 
-export function toast(text: string, cls = '') {
+// ── notices (board 20) ──
+
+export type NoticeKind = 'info' | 'ok' | 'warn';
+interface Notice {
+  kind: NoticeKind;
+  title: string;
+  text: string;
+  icon: string;
+  key?: string;
+  until: number;
+  el: HTMLElement;
+}
+const notices: Notice[] = [];
+const RANK: Record<NoticeKind, number> = { warn: 0, ok: 1, info: 2 };
+const NOTICE_ICON: Record<NoticeKind, string> = { info: 'wave', ok: 'flag', warn: 'blocked' };
+
+/**
+ * A banner at the top: information, success or warning, told apart by colour, icon and words.
+ * Warnings come first, then goals, then information; the same banner again only renews its time.
+ */
+export function notice(kind: NoticeKind, title: string, text = '', opts: { icon?: string; key?: string; ms?: number } = {}) {
+  const now = performance.now();
+  const ms = opts.ms ?? (kind === 'warn' ? 5000 : 3200);
+  const same = notices.find((n) => n.kind === kind && n.title === title && n.text === text);
+  if (same) {
+    same.until = now + ms;
+    return;
+  }
+  const el = document.createElement('div');
+  el.className = `notice ${kind}`;
+  const ic = opts.icon ?? NOTICE_ICON[kind];
+  const src = ic === 'blocked' ? 'art/blocked.svg' : `icons/${ic}.svg`;
+  el.innerHTML = `<img src="${src}" alt=""><b>${esc(title)}</b><span>${esc(text)}</span>${opts.key ? keycap(opts.key) : ''}`;
+  notices.push({ kind, title, text, icon: ic, key: opts.key, until: now + ms, el });
+  layoutNotices();
+}
+
+/** Drop finished banners and keep at most three, most important first. */
+export function tickNotices() {
+  const now = performance.now();
+  let changed = false;
+  for (let i = notices.length - 1; i >= 0; i--) {
+    if (notices[i].until < now) {
+      notices[i].el.remove();
+      notices.splice(i, 1);
+      changed = true;
+    }
+  }
+  if (changed) layoutNotices();
+}
+
+function layoutNotices() {
+  notices.sort((a, b) => RANK[a.kind] - RANK[b.kind]);
+  while (notices.length > 3) notices.pop()!.el.remove();
   const box = $('toast');
-  const d = document.createElement('div');
-  d.className = `frame ${cls}`;
-  d.textContent = text;
-  box.prepend(d);
-  while (box.children.length > 3) box.lastChild!.remove();
-  setTimeout(() => d.remove(), 2700);
+  notices.forEach((n, i) => {
+    if (box.children[i] !== n.el) box.insertBefore(n.el, box.children[i] ?? null);
+  });
 }
 
-export function show(id: 'sheet' | 'modal' | 'pausebox' | 'menu' | 'goal', on: boolean) {
+export function clearNotices() {
+  for (const n of notices) n.el.remove();
+  notices.length = 0;
+}
+
+export function show(id: 'sheet' | 'modal' | 'goal', on: boolean) {
   $(id).classList.toggle('hidden', !on);
 }
+
+// ── build sheet (boards 13–17) ──
 
 const SIDE = ['위쪽', '오른쪽', '아래쪽', '왼쪽'];
 
@@ -110,40 +178,62 @@ function cargoAt(w: World, c: BuildCursor): string {
   return '화물';
 }
 
-/** Board 04: where the cargo will go, in one sentence. */
+/** Board 04 and 16: where the cargo will go, in one sentence. */
 function buoyNote(w: World, c: BuildCursor): { text: string; warn: boolean } {
   const seg = traceSegment(w, c.x, c.y, c.dir, -1);
   const t = seg.target ? w.d.byId.get(seg.target.id) : undefined;
   const cargo = josa(cargoAt(w, c), '이', '가');
-  if (!t) return { text: `이 방향 끝에는 받을 설비가 없어요. 화물이 멈추니 R로 방향을 바꾸세요.`, warn: true };
-  if (t.kind === 'buoy') return { text: `이 수로에 배치할 수 있어요. ${cargo} ${SIDE[c.dir]} 다음 부표로 이어집니다.`, warn: false };
+  if (!t) return { text: `${josa(SIDE[c.dir], '으로', '로')} 보내면 끝에 받을 설비가 없어요. 화물이 멈추니 R로 방향을 바꾸세요.`, warn: true };
+  if (t.kind === 'buoy') return { text: `${josa(SIDE[c.dir], '으로', '로')} 화물을 보냅니다. ${cargo} 다음 부표로 이어집니다.`, warn: false };
   const name = t.kind === 'dock' ? '부두' : BUILD[t.kind as BuildKind].name;
-  return { text: `이 수로에 배치할 수 있어요. ${cargo} ${SIDE[c.dir]} ${josa(name, '으로', '로')} 이동합니다.`, warn: false };
+  return { text: `${josa(SIDE[c.dir], '으로', '로')} 화물을 보냅니다. ${cargo} ${josa(name, '으로', '로')} 이동합니다.`, warn: false };
 }
 
-export function renderSheet(w: World, c: BuildCursor, reason: string, cost: number) {
+/** The line each board gives once the building fits (boards 13–17). */
+const FITS: Record<BuildKind, string> = {
+  intake: '염천이 밑면 안에 있어요. 소금이 2초마다 1개씩 쌓입니다.',
+  wheel: '물가 두 칸이 닿아 있어요. 연결된 공장에 전력을 공급합니다.',
+  press: '소금 2개를 4초 동안 눌러 소금벽돌 1장을 만듭니다.',
+  buoy: '직선으로 최대 8칸까지 연결됩니다.',
+  shipper: '들어온 벽돌은 공공 납품을 우선하고, 남는 수량을 판매합니다.',
+};
+
+/** The figure in the sheet: the machine's own sprite, or the buoy facing the camera. */
+function figure(kind: BuildKind): string {
+  if (kind === 'buoy') return `<i class="sprite buoy"></i>`;
+  const sheet = { intake: 'unit-pump', wheel: 'unit-wheel', press: 'unit-press', shipper: 'unit-dock' }[kind];
+  return `<img class="sprite" src="art/${sheet}.svg" alt="">`;
+}
+
+export function renderSheet(w: World, c: BuildCursor, cost: number) {
   const def = BUILD[c.kind];
-  const tabs = BUILD_ORDER.map((k, i) => `<span class="${k === c.kind ? 'on' : ''}">${i + 1} ${BUILD[k].name.split(' ').pop()}</span>`).join('');
-  const rows: [string, string][] = [];
-  if (c.kind !== 'buoy') rows.push(['크기', `${def.w} × ${def.h}칸`]);
-  if (def.power > 0) rows.push(['사용 전력', `${def.power}kW`]);
-  if (def.power < 0) rows.push(['만드는 전력', `${-def.power}kW`]);
-  let note = { text: c.ok ? def.desc : reason, warn: !c.ok };
+  const tabs = BUILD_ORDER.map((k, i) => `<span class="${k === c.kind ? 'on' : ''}" title="${BUILD[k].name}">${icon(ICON[k], 30)}<small>${i + 1}</small></span>`).join('');
+  const rows: [string, string][] = [['밑면', `${def.w} × ${def.h}칸`]];
+  if (c.kind === 'intake') rows.push(['저장 한도', `${INTAKE_CAP}개`]);
+  if (c.kind === 'buoy') rows.push(['운송 용량', `초당 ${1 / FLOW_INTERVAL}개`]);
+  if (def.power > 0) rows.push(['사용 전력', `${def.power} kW`]);
+  if (def.power < 0) rows.push(['공급 전력', `${-def.power} kW`]);
+  let note = { text: c.ok ? FITS[c.kind] : c.reason, warn: !c.ok };
   if (c.kind === 'buoy') {
-    rows.push(['배치 방향', DIR_NAME[c.dir]], ['운송 용량', `초당 ${1 / FLOW_INTERVAL}개`], ['연결 거리', '최대 8칸']);
-    if (c.ok) note = buoyNote(w, c);
+    rows.push(['배치 방향', DIR_NAME[c.dir]]);
+    if (c.ok) {
+      const b = buoyNote(w, c);
+      note = { text: b.warn ? b.text : `${b.text} ${FITS.buoy}`, warn: b.warn };
+    }
   }
   const after = w.s.money - cost;
   const body = rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join('');
-  set('sheet', `<h2><img src="icons/hammer.svg" alt="" width="28" height="28">${def.name}<span class="pill ${c.ok ? '' : 'red'}">${c.ok ? '설치 가능' : '설치 불가'}</span></h2>
+  set('sheet', `<h2>${icon('hammer')}${def.name}<span class="pill ${c.ok ? '' : 'red'}">${c.ok ? '설치 가능' : '설치 불가'}</span></h2>
     <div class="tabs">${tabs}</div>
-    <div class="figure"><img src="icons/${ICON[c.kind]}.svg" alt=""></div>
-    ${body}<div class="rule"></div>
-    <div class="kv"><span><img src="icons/coin.svg" alt="" width="20" height="20"> 건설 비용</span><b>${won(cost)}</b></div>
+    <div class="figure"><i class="dash"></i>${figure(c.kind)}<i class="dash"></i></div>
+    ${body}
+    <div class="kv"><span>${icon('coin', 22)} 건설 비용</span><b>${won(cost)}</b></div>
     <div class="kv"><span>설치 후 잔액</span><b>${after >= 0 ? won(after) : '-'}</b></div>
     <div class="note ${note.warn ? 'err' : ''}">${note.text}</div>
-    <div class="btn ${c.ok ? '' : 'off'}"><span class="key">E</span>설치 확정</div>`);
+    <div class="btn go ${c.ok ? '' : 'off'}">${keycap('E')}설치 확정</div>`);
 }
+
+// ── factory window (boards 05, 06) ──
 
 /** The production line shown in the factory window, in order. */
 export const LINE: BuildKind[] = ['intake', 'press', 'shipper'];
@@ -172,7 +262,7 @@ export function renderFactory(w: World, sel: number) {
   const { s } = w;
   const any = s.buildings.some((b) => b.kind !== 'dock' && b.kind !== 'buoy');
   if (!any) {
-    set('modal', `<h2><img src="icons/factory.svg" alt="" width="28" height="28">흰부두 공장</h2><div class="note">아직 설비가 없어요. B로 건설을 열어 취수기부터 놓으세요.</div>`);
+    set('modal', `<h2>${icon('factory')}흰부두 공장</h2><div class="note">아직 설비가 없어요. B로 건설을 열어 취수기부터 놓으세요.</div>`);
     return;
   }
   const problem = diagnose(w);
@@ -184,7 +274,7 @@ export function renderFactory(w: World, sel: number) {
     const list = of(k);
     const st = cardLine(w, k, list);
     const name = BUILD[k].name + (list.length > 1 ? ` ${list.length}대` : '');
-    const card = `<div class="${j === i ? 'on' : ''} ${list.length ? '' : 'none'}"><img src="icons/${ICON[k]}.svg" alt=""><b>${name}</b><div class="st ${st.cls}">${st.text}</div></div>`;
+    const card = `<div class="${j === i ? 'on' : ''} ${list.length ? '' : 'none'}">${icon(ICON[k], 48)}<b>${name}</b><div class="st ${st.cls}">${st.text}</div></div>`;
     if (j === LINE.length - 1) return card;
     // Between two stages: an arrow, or × where the cargo stops (board 06).
     const cut = problem?.link === j;
@@ -193,14 +283,14 @@ export function renderFactory(w: World, sel: number) {
   const sel1 = of(kind);
   const util = sel1.length ? Math.round((100 * sel1.reduce((a, b) => a + utilization(w, b), 0)) / sel1.length) : 0;
   const name = BUILD[kind].name;
-  const utilRow = `<div class="kv util"><span><img src="icons/clock.svg" alt="" width="22" height="22"> ${name} · 최근 60초 가동률</span><b>${sel1.length ? `${util}%` : '-'}</b></div>`;
+  const utilRow = `<div class="kv util"><span>${icon('clock', 22)} ${name} · 최근 60초 가동률</span><b>${sel1.length ? `${util}%` : '-'}</b></div>`;
   let note = `<div class="note">${BUILD[kind].desc}</div>`;
-  let rows = `<div class="kv"><span><img src="icons/bolt.svg" alt="" width="22" height="22"> 사용 전력</span><b>${s.power.demand} / ${s.power.supply} kW</b></div>${bar(s.power.demand, Math.max(1, s.power.supply), 'green')}
-    <div class="kv" style="margin-top:8px"><span><img src="icons/brick.svg" alt="" width="22" height="22"> 공공 납품 벽돌</span><b>${s.stats.delivered} / ${GOAL_BRICKS}장</b></div>${bar(s.stats.delivered, GOAL_BRICKS)}`;
+  let rows = `<div class="kv"><span>${icon('bolt', 22)} 사용 전력</span><b>${s.power.demand} / ${s.power.supply} kW</b></div>${bar(s.power.demand, Math.max(1, s.power.supply), 'green')}
+    <div class="kv" style="margin-top:8px"><span>${icon('brick', 22)} 공공 납품 벽돌</span><b>${s.stats.delivered} / ${GOAL_BRICKS}장</b></div>${bar(s.stats.delivered, GOAL_BRICKS)}`;
   let btn = `${name} 위치 표시`;
   if (problem) {
-    const icon = problem.title.startsWith('전력') ? 'bolt' : 'buoy';
-    note = `<div class="note err warn"><img src="icons/${icon}.svg" alt="" width="30" height="30"><div><b>${problem.title}</b><br>${problem.text}</div></div>`;
+    const ic = problem.title.startsWith('전력') ? 'bolt' : 'buoy';
+    note = `<div class="note err warn">${icon(ic, 30)}<div><b>${problem.title}</b><br>${problem.text}</div></div>`;
     // The two numbers that say whether the cut link is moving again.
     const to = problem.link === 1 ? of('shipper') : of('press');
     const toName = BUILD[problem.link === 1 ? 'shipper' : 'press'].name;
@@ -208,47 +298,128 @@ export function renderFactory(w: World, sel: number) {
     const cap = problem.link === 1 ? 20 * to.length : 12 * to.length;
     const rate = to.reduce((a, b) => a + intakeRate(w, b), 0);
     if (problem.link !== null) {
-      rows = `<div class="kv"><span><img src="icons/${problem.link === 1 ? 'brick' : 'salt'}.svg" alt="" width="22" height="22"> ${toName} ${problem.link === 1 ? '적재' : '원료'}</span><b>${held} / ${cap}개</b></div>
-        <div class="kv"><span><img src="icons/wave.svg" alt="" width="22" height="22"> 수로 유량</span><b>초당 ${rate.toFixed(rate % 1 ? 1 : 0)}개 / 최대 ${1 / FLOW_INTERVAL}개</b></div>`;
+      rows = `<div class="kv"><span>${icon(problem.link === 1 ? 'brick' : 'salt', 22)} ${toName} ${problem.link === 1 ? '적재' : '원료'}</span><b>${held} / ${cap}개</b></div>
+        <div class="kv"><span>${icon('wave', 22)} 수로 유량</span><b>초당 ${rate.toFixed(rate % 1 ? 1 : 0)}개 / 최대 ${1 / FLOW_INTERVAL}개</b></div>`;
     }
     const marked = w.d.byId.get(problem.mark);
     btn = marked?.kind === 'buoy' ? '멈춘 부표 위치 표시' : `${marked && marked.kind !== 'dock' ? BUILD[marked.kind as BuildKind].name : name} 위치 표시`;
   }
-  set('modal', `<h2><img src="icons/factory.svg" alt="" width="28" height="28">${problem ? '생산 라인 점검' : '흰부두 자동화 공장'}<span class="pill ${fs.cls === 'ok' ? '' : fs.cls === 'stop' ? 'red' : 'paper'}">${fs.text === '공장 가동 중' ? '가동 중' : fs.text}</span></h2>
+  set('modal', `<h2>${icon('factory')}${problem ? '생산 라인 점검' : '흰부두 자동화 공장'}<span class="pill ${fs.cls === 'ok' ? '' : fs.cls === 'stop' ? 'red' : 'paper'}">${fs.text === '공장 가동 중' ? '가동 중' : fs.text}</span></h2>
     <div class="stages line">${cards}</div>
     ${utilRow}
     ${note}
     ${rows}
-    <div class="btn" style="margin-top:14px"><span class="key">E</span>${btn}</div>`);
+    <div class="btn go" style="margin-top:14px">${keycap('E')}${btn}</div>`);
 }
 
-export function renderDock(w: World, sel: number, summary: string) {
+// ── wharf (board 11) ──
+
+export interface DockSale {
+  amount: number;
+  salt: number;
+  brick: number;
+  /** Bricks handed in for the public delivery before the rest was sold. */
+  gave: number;
+}
+
+const UP_ICON: Record<UpgradeKey, string> = { blade: 'rake', boots: 'wave', belt: 'box' };
+
+export function renderDock(w: World, sel: number, sale: DockSale) {
   const { s } = w;
+  const parts: string[] = [];
+  if (sale.salt) parts.push(`소금 ${sale.salt}개 × ${PRICE.salt}원`);
+  if (sale.brick) parts.push(`소금벽돌 ${sale.brick}장 × ${PRICE.brick}원`);
+  if (sale.gave) parts.push(`벽돌 ${sale.gave}장 공공 납품`);
+  const summary = sale.amount || sale.gave
+    ? `<b>${icon('coin', 26)}직접 판매 완료 <em>+${won(sale.amount)}</em></b><span>${parts.join(' · ')}</span>`
+    : `<b>${icon('box', 26)}팔 짐이 없어요</b><span>소금을 긁어 오면 여기서 한 번에 팝니다.</span>`;
   const rows = UPGRADE_ORDER.map((k, i) => {
     const d = UPGRADES[k];
     const lv = s.upgrades[k];
     const max = lv >= d.max;
     const cost = upgradeCost(k, lv);
-    return `<div class="${i === sel ? 'on' : ''}"><span><b>${d.name}</b> · ${d.per}</span><span>${lv} / ${d.max}단계</span><b class="${max ? 'max' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b><span>${max ? '' : s.money >= cost ? '구입 가능' : '자금 부족'}</span></div>`;
+    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''}">${icon(UP_ICON[k], 34)}<span><b>${d.name}</b><small>${d.per}</small></span><span class="lv">${lv} / ${d.max}단계</span><b class="price ${max ? '' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b></div>`;
   }).join('');
-  set('modal', `<h2><img src="icons/anchor.svg" alt="" width="28" height="28">흰부두 하역 부두<span class="pill">${won(s.money)}</span></h2>
-    <div class="note">${summary}</div>
+  const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
+  const d = UPGRADES[k];
+  const lv = s.upgrades[k];
+  const cost = upgradeCost(k, lv);
+  let btn: string;
+  if (lv >= d.max) btn = `<div class="btn go off">${d.name} · 최대 단계</div>`;
+  else if (s.money < cost) btn = `<div class="btn go off">${d.name} · ${won(cost - s.money)} 모자라요</div>`;
+  else btn = `<div class="btn go">${keycap('E')}${d.name} 구입 · 잔액 ${won(s.money - cost)}</div>`;
+  set('modal', `<h2>${icon('anchor')}흰부두 하역장<span class="pill">보유 자금 ${won(s.money)}</span></h2>
+    <div class="sale">${summary}</div>
+    <h4>장비 강화</h4>
     <div class="ups">${rows}</div>
-    <div class="btn"><span class="key">E</span>선택한 장비 구입</div>`);
+    ${btn}`);
 }
 
-export interface MenuItem {
-  id: string;
+// ── sea chart (board 12) ──
+
+export interface CrewRow {
+  name: string;
+  where: string;
+}
+
+export function renderChart(w: World, crew: CrewRow[], solo: boolean) {
+  const legend: [string, string][] = [
+    [CHART.salt, '소금층'], [CHART.flat, '개척한 평지'], [CHART.sand, '섬과 모래길'], [CHART.canal, '연결된 수로'], [CHART.sea, '바다'],
+  ];
+  const removed = num(w.s.stats.removed);
+  set('modal', `<h2>${icon('chart')}흰부두 해도<span class="pill">${solo ? '혼자 하기' : `원정대 ${crew.length} / 4`}</span></h2>
+    <div class="chartbody">
+      <canvas id="minimap" width="896" height="560"></canvas>
+      <div class="maplist">
+        <h3>흰부두 · ${w.s.w} × ${w.s.h}칸</h3>
+        ${legend.map(([c, t]) => `<div><i style="background:${c}"></i>${t}</div>`).join('')}
+        <div>${icon('flag', 24)}갈대만 수문</div>
+        <div>${icon('factory', 24)}가동 설비</div>
+        <hr>
+        ${crew.map((c, i) => `<b><img src="art/player-${i + 1}.svg" alt="" class="hat"><span class="num n${i + 1}">${i + 1}</span>${esc(c.name)}<u>${c.where}</u></b>`).join('')}
+        <p class="mapnote">걷어 낸 소금층 ${removed}칸</p>
+      </div>
+    </div>`);
+}
+
+// ── pause (board 18) ──
+
+export interface PauseRow {
+  id: 'resume' | 'guide' | 'sound' | 'keys' | 'quit';
   title: string;
   sub: string;
+  right: string;
   icon: string;
   off?: boolean;
 }
 
-export function renderMenu(items: MenuItem[], sel: number, msg: string) {
-  set('menu', `<div class="box"><h1>소금길</h1><div class="tagline">우리가 파낸 길에 배가 뜬다</div>
-    ${items.map((m, i) => `<div class="frame opt ${i === sel ? 'on' : ''} ${m.off ? 'off' : ''}"><img src="icons/${m.icon}.svg" alt=""><div><b>${m.title}</b><small>${m.sub}</small></div></div>`).join('')}
-    <div class="foot">${msg || '화면을 한 번 클릭한 뒤 키보드로 플레이 · ↑↓ 선택 · E 확인'}</div></div>`);
+export function renderPause(rows: PauseRow[], sel: number, solo: boolean) {
+  set('modal', `<h2>${icon('gear')}일시정지<span class="tag">${solo ? '혼자 하기' : '협동'}</span></h2>
+    <div class="ups menu">${rows.map((r, i) => `<div class="${i === sel ? 'on' : ''} ${r.off ? 'off' : ''}">${icon(r.icon, 34)}<span><b>${r.title}</b><small>${r.sub}</small></span><span class="right">${r.right}</span></div>`).join('')}</div>`);
 }
 
-export { ITEM_NAME };
+const GUIDE: [string, string][] = [
+  ['WASD · 방향키', '이동'], ['F (길게)', '앞 칸 소금층 긁기'], ['E', '상호작용 · 부두에서 하역'], ['B', '건설 열기'],
+  ['1~5', '건설할 설비 고르기'], ['R', '부표 방향 돌리기'], ['X', '건설 중 철거'], ['Q', '공장 점검'],
+  ['Tab', '해도'], ['Space', '일시정지'], ['M', '소리 켜기 · 끄기'], ['Esc', '창 닫기'],
+];
+
+export function renderGuide() {
+  set('modal', `<h2>${icon('chart')}키 안내<span class="tag">기본 키 배치</span></h2>
+    <div class="guidelist">${GUIDE.map(([k, t]) => `<div>${keycap(k)}<span>${t}</span></div>`).join('')}</div>`);
+}
+
+// ── district complete (board 19) ──
+
+export function renderComplete(w: World, crew: number) {
+  const { s } = w;
+  const hats = Array.from({ length: crew }, (_, i) => `<img src="art/player-${i + 1}.svg" alt="">`);
+  hats.splice(Math.ceil(crew / 2), 0, `<img class="flag" src="icons/flag.svg" alt="">`);
+  set('modal', `<h2>${icon('anchor')}흰부두 개척 완료<span class="pill">목표 ${GOALS.length} / ${GOALS.length}</span></h2>
+    <div class="crew">${hats.join('')}</div>
+    <div class="banner">갈대만 수문 개방!</div>
+    <div class="kv"><span>${icon('salt', 22)} 소금층 제거</span><b>${num(Math.min(s.stats.removed, GOAL_REMOVE))} / ${num(GOAL_REMOVE)}칸</b></div>${bar(s.stats.removed, GOAL_REMOVE, 'green')}
+    <div class="kv" style="margin-top:8px"><span>${icon('brick', 22)} 공공 납품</span><b>${s.stats.delivered} / ${GOAL_BRICKS}장</b></div>${bar(s.stats.delivered, GOAL_BRICKS)}
+    <div class="sale"><b>다음 목적지 · 갈대만</b><span>해도에 새 항로가 열렸어요. 흰부두 공장은 계속 가동됩니다.</span></div>
+    <div class="btn go">${keycap('Tab')}해도에서 새 항로 보기</div>`);
+}

@@ -1,12 +1,18 @@
 import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, TICK, UPGRADE_ORDER, UPGRADES, type BuildKind } from './sim/data';
 import { deserialize, SAVE_KEY, serialize } from './sim/save';
 import { applyCommands, step, targetTile, type Command } from './sim/step';
-import type { Dir, World } from './sim/types';
-import { canPlace, createWorld, diagnose, findInteract } from './sim/world';
+import { T, type Dir, type World } from './sim/types';
+import { canPlace, createWorld, diagnose, findInteract, idx } from './sim/world';
+import { drawMinimap, placeLabel } from './render/minimap';
 import { Renderer, VIEW_H, VIEW_W, type BuildCursor } from './render/renderer';
 import { loadArt, type Icons } from './render/sprites';
+import { createAuth, type Account } from './net/auth';
 import { Sfx } from './ui/audio';
-import { LINE, renderDock, renderFactory, renderKeys, renderMenu, renderSheet, show, toast, updateHud, type MenuItem, type Mode } from './ui/hud';
+import {
+  clearNotices, LINE, notice, renderChart, renderComplete, renderDock, renderFactory, renderGuide, renderKeys, renderPause, renderSheet, show, tickNotices, updateHud,
+  type DockSale, type Mode, type PauseRow,
+} from './ui/hud';
+import { LoginScreen } from './ui/login';
 
 const ICON_NAMES = ['anchor', 'bolt', 'box', 'brick', 'buoy', 'chart', 'clock', 'coin', 'dock', 'factory', 'flag', 'gear', 'hammer', 'press', 'pump', 'rake', 'salt', 'wave'];
 const icons: Icons = {};
@@ -24,35 +30,38 @@ fit();
 
 const renderer = new Renderer(document.getElementById('view') as HTMLCanvasElement, icons);
 const sfx = new Sfx();
+const auth = createAuth();
 const PID = 1;
+
+// ── account and save: one save per account on this device (GDD 23) ──
+let account: Account | null = null;
+const saveKey = () => `${SAVE_KEY}.${account?.id ?? 'guest'}`;
 
 function readSave() {
   try {
-    return deserialize(localStorage.getItem(SAVE_KEY));
+    return deserialize(localStorage.getItem(saveKey()));
   } catch {
     return null;
   }
 }
 function writeSave() {
+  if (!account) return;
   try {
-    localStorage.setItem(SAVE_KEY, serialize(world));
+    localStorage.setItem(saveKey(), serialize(world));
   } catch {
     /* storage may be unavailable; the game still runs */
   }
 }
 
-let saved = readSave();
-let world: World = saved?.world ?? createWorld();
-let mode: Mode = 'menu';
-let menuSel = 0;
-let menuMsg = '';
-let confirmNew = false;
+let world: World = createWorld();
+let mode: Mode = 'login';
 let cursor: BuildCursor | null = null;
 let buildKind: BuildKind = 'intake';
 let buildDir: Dir = 3;
 let factorySel = 0;
 let dockSel = 0;
-let dockSummary = '';
+let dockSale: DockSale = { amount: 0, salt: 0, brick: 0, gave: 0 };
+let pauseSel = 0;
 let mark: { id: number; until: number } | null = null;
 const queue: Command[] = [];
 const held = new Set<string>();
@@ -63,26 +72,39 @@ let lastFrame = performance.now();
 let lastSave = performance.now();
 const sales: { t: number; amount: number }[] = [];
 let toldWater = false;
+const toldSprings = new Set<number>();
+let lastProblem = '';
+let lastCheck = 0;
+let lastSession = performance.now();
+let namesUntil = 0;
 
-// ── menu ──
-function menuItems(): MenuItem[] {
-  const items: MenuItem[] = [];
-  if (saved) items.push({ id: 'continue', title: '이어하기', sub: '이 기기에 저장한 흰부두에서 계속합니다.', icon: 'dock' });
-  items.push({ id: 'new', title: saved ? '혼자 하기 · 새로 시작' : '혼자 하기', sub: '흰부두에서 처음부터 시작합니다.', icon: 'hammer' });
-  items.push({ id: 'coop', title: '협동 군도 만들기', sub: '2~4인 협동은 알파 단계에서 열립니다.', icon: 'anchor', off: true });
-  items.push({ id: 'join', title: '초대로 참가', sub: '초대 코드 입력은 알파 단계에서 열립니다.', icon: 'chart', off: true });
-  return items;
+const login = new LoginScreen(auth, enterGame);
+
+/** Straight into the game once signed in and named (board 23): the last save on this device, or a new start. */
+function enterGame(a: Account) {
+  account = a;
+  const saved = readSave();
+  world = saved?.world ?? createWorld();
+  prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
+  toldWater = world.s.stats.removed > 0;
+  toldSprings.clear();
+  lastProblem = diagnose(world)?.notice.title ?? '';
+  stage.classList.remove('login');
+  namesUntil = performance.now() + 4000;
+  setMode('play');
+  notice('ok', `${a.nickname} 님, 환영합니다!`, saved ? '흰부두로 돌아왔어요.' : '흰부두에 도착했어요.', { icon: 'anchor', ms: 3600 });
+  if (!saved) notice('info', '첫 작업', '부두 옆 소금층을 F로 길게 긁어 보세요.', { icon: 'rake', ms: 6000 });
 }
 
-function startGame(fresh: boolean) {
-  if (fresh) {
-    world = createWorld();
-    writeSave();
-    saved = readSave();
-  }
-  prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
-  setMode('play');
-  if (fresh) toast('부두 옆 소금층을 F로 긁어 보세요. 긁은 자리는 물길이 됩니다.', 'big');
+/** Back to the login screen: save this account's district first (GDD 23, board 18). */
+async function leaveGame(message = '') {
+  writeSave();
+  setMode('login');
+  clearNotices();
+  account = null;
+  stage.classList.add('login');
+  if (!message) await auth.logout();
+  await login.start(message);
 }
 
 // ── modes ──
@@ -93,16 +115,16 @@ function setMode(m: Mode) {
     lastInput = '';
   }
   mode = m;
-  show('menu', m === 'menu');
   show('sheet', m === 'build');
-  show('goal', m !== 'build' && m !== 'menu' && m !== 'chart');
-  show('modal', m === 'factory' || m === 'dock');
-  show('pausebox', m === 'pause');
+  show('goal', m === 'play');
+  // One centred window, styled per mode (boards 05, 11, 12, 18, 19).
+  const windowed = m === 'factory' || m === 'dock' || m === 'pause' || m === 'guide' || m === 'chart' || m === 'complete';
+  document.getElementById('modal')!.className = `frame ${m}${windowed ? '' : ' hidden'}`;
   if (m !== 'build') cursor = null;
   refreshPanels();
 }
 
-/** While a solo menu is open time stands still, so commands apply at once (GDD 8). */
+/** While a solo window is open time stands still, so commands apply at once (GDD 8). */
 function flushPaused() {
   if (!queue.length) return;
   applyCommands(world, queue.splice(0));
@@ -113,24 +135,58 @@ function openBuild() {
   const p = world.s.players[0];
   const t = targetTile(world, p);
   const kind = buildKind;
-  cursor = { kind, x: t ? t.x : Math.floor(p.x), y: t ? t.y : Math.floor(p.y), dir: buildDir, ok: false };
+  cursor = { kind, x: t ? t.x : Math.floor(p.x), y: t ? t.y : Math.floor(p.y), dir: buildDir, ok: false, reason: '' };
   setMode('build');
 }
 
+function pauseRows(): PauseRow[] {
+  return [
+    { id: 'resume', title: '계속하기', sub: '흰부두로 돌아갑니다.', right: 'Space', icon: 'anchor' },
+    { id: 'guide', title: '키 안내', sub: '이동 · 채집 · 건설 · 공장', right: '보기', icon: 'chart' },
+    { id: 'sound', title: '소리', sub: '효과음과 배경 음악', right: `${sfx.muted ? '꺼짐' : '켜짐'}　M`, icon: 'wave' },
+    { id: 'keys', title: '키 바꾸기', sub: '기본 키 배치', right: '준비 중', icon: 'gear', off: true },
+    { id: 'quit', title: '저장 후 나가기', sub: '현재 군도를 저장하고 로그아웃합니다.', right: '나가기', icon: 'dock' },
+  ];
+}
+
 function refreshPanels() {
-  if (mode === 'menu') renderMenu(menuItems(), menuSel, menuMsg);
   if (mode === 'build' && cursor) {
     const r = canPlace(world, cursor.kind, cursor.x, cursor.y);
     cursor.ok = r.ok;
-    renderSheet(world, cursor, r.reason, r.cost);
+    cursor.reason = r.reason;
+    renderSheet(world, cursor, r.cost);
   }
   if (mode === 'factory') renderFactory(world, factorySel);
-  if (mode === 'dock') renderDock(world, dockSel, dockSummary);
+  if (mode === 'dock') renderDock(world, dockSel, dockSale);
+  if (mode === 'pause') renderPause(pauseRows(), pauseSel, true);
+  if (mode === 'guide') renderGuide();
+  if (mode === 'complete') renderComplete(world, 1);
+  if (mode === 'chart') {
+    const p = world.s.players[0];
+    renderChart(world, [{ name: account?.nickname ?? '나', where: placeLabel(world, p.x, p.y) }], true);
+    const c = document.getElementById('minimap') as HTMLCanvasElement | null;
+    if (c) drawMinimap(c, world, world.s.players, icons);
+  }
 }
 
-// ── events from the simulation → sound and messages ──
+/** A new canal tile next to a salt spring: the sea has reached it (board 20). */
+function springAt(k: number): number {
+  const { s } = world;
+  const x = k % s.w;
+  const y = Math.floor(k / s.w);
+  for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx >= 0 && ny >= 0 && nx < s.w && ny < s.h && s.tile[idx(s, nx, ny)] === T.Spring) return idx(s, nx, ny);
+  }
+  return -1;
+}
+
+// ── events from the simulation → sound and notices ──
 function handleEvents() {
-  for (const e of world.events) {
+  // Take the events first: a handler can change mode, which flushes queued commands and lands here again.
+  const events = world.events.splice(0);
+  for (const e of events) {
     switch (e.type) {
       case 'hit': sfx.play('hit'); renderer.burst(world, e.k, 'hit'); break;
       case 'break':
@@ -138,37 +194,77 @@ function handleEvents() {
         renderer.burst(world, e.k, 'break');
         if (e.n) renderer.pop(world, e.k, `소금 +${e.n}`);
         break;
-      case 'water':
+      case 'water': {
         sfx.play('water');
         renderer.burst(world, e.k, 'water');
-        if (!toldWater) toast('바닷물이 새 수로로 흘러듭니다. 물 위에서는 뗏목을 탑니다.');
+        const spring = springAt(e.k);
+        if (spring >= 0 && !toldSprings.has(spring)) {
+          toldSprings.add(spring);
+          notice('info', '새 수로 개통', '염천까지 물이 이어졌어요.');
+        } else if (!toldWater) notice('info', '새 수로 개통', '바닷물이 들어와요. 물 위에서는 뗏목을 타요.');
         toldWater = true;
         break;
-      case 'full': toast('짐이 가득 찼어요. 부두로 돌아가 E로 하역하세요.', 'err'); sfx.play('error'); break;
+      }
+      case 'full': notice('warn', '짐이 가득 참', '부두로 돌아가 E로 하역하세요.', { icon: 'box' }); sfx.play('error'); break;
       case 'sale':
         sales.push({ t: world.s.time, amount: e.amount });
         sfx.play('sale');
-        if (!e.auto) toast(`판매 +${e.amount.toLocaleString('ko-KR')}원`);
+        if (!e.auto) dockSale = { ...dockSale, amount: dockSale.amount + e.amount, salt: dockSale.salt + (e.salt ?? 0), brick: dockSale.brick + (e.brick ?? 0) };
         break;
-      case 'deliver': if (mode === 'dock') toast(`벽돌 ${e.count}장 납품`); break;
-      case 'take': toast(`${ITEM_NAME[e.item]} ${e.count}개를 받았어요.`); break;
-      case 'deposit': toast(`${ITEM_NAME[e.item]} ${e.count}개를 넣었어요.`); break;
-      case 'built': toast(`${BUILD[e.kind].name} 설치`); sfx.play('build'); writeSave(); break;
-      case 'demolished': toast(`철거 · ${e.refund.toLocaleString('ko-KR')}원 환불`); writeSave(); break;
-      case 'bought': toast(`${UPGRADES[e.key].name} ${e.level}단계`); sfx.play('build'); writeSave(); break;
-      case 'error': toast(e.text, 'err'); sfx.play('error'); break;
-      case 'firstAuto': toast('첫 자동 매출! 손을 떼도 공장이 돈을 법니다.', 'big'); sfx.play('bell'); break;
-      case 'goal': toast(`목표 달성 · ${GOALS[e.index - 1]}`, 'big'); break;
-      case 'win': toast('갈대만 수문이 열렸어요! 흰부두 복구 완료', 'big'); sfx.play('bell'); writeSave(); break;
+      case 'take': notice('info', `${ITEM_NAME[e.item]} ${e.count}개 받음`, '', { icon: e.item }); break;
+      case 'deposit': notice('info', `${ITEM_NAME[e.item]} ${e.count}개 넣음`, '', { icon: e.item }); break;
+      case 'built': {
+        notice('ok', `${BUILD[e.kind].name} 설치`, `잔액 ${world.s.money.toLocaleString('ko-KR')}원`, { icon: 'hammer' });
+        const b = world.d.byId.get(e.id);
+        if (b) renderer.dust(b);
+        sfx.play('build');
+        writeSave();
+        break;
+      }
+      case 'demolished': notice('info', '철거', `${e.refund.toLocaleString('ko-KR')}원 환불`, { icon: 'hammer' }); writeSave(); break;
+      case 'bought': notice('ok', `${UPGRADES[e.key].name} ${e.level}단계`, UPGRADES[e.key].per, { icon: 'coin' }); sfx.play('build'); writeSave(); break;
+      case 'error': notice('warn', e.text, ''); sfx.play('error'); break;
+      case 'firstAuto': notice('ok', '목표 달성', e.text); sfx.play('bell'); break;
+      case 'goal': notice('ok', '목표 달성', GOALS[e.index - 1]); break;
+      case 'win': sfx.play('bell'); writeSave(); setMode('complete'); break;
     }
   }
-  world.events.length = 0;
+}
+
+/** A new stop in the factory raises one warning banner; Q shows it again (board 20). */
+function watchFactory(now: number) {
+  if (now - lastCheck < 1000) return;
+  lastCheck = now;
+  const p = diagnose(world);
+  const key = p ? `${p.notice.title}|${p.notice.text}` : '';
+  if (p && key !== lastProblem) notice('warn', p.notice.title, p.notice.text, { key: 'Q' });
+  lastProblem = key;
+}
+
+/** With a server PC, an ended session sends the player back to sign in, progress saved (GDD 23). */
+async function watchSession(now: number) {
+  if (auth.kind !== 'server' || now - lastSession < 60000) return;
+  lastSession = now;
+  const me = await auth.me();
+  if (!me.ok && me.code === 'unauthorized' && mode !== 'login') void leaveGame('로그인이 끝났어요. 진행은 저장했어요. 다시 로그인하세요.');
 }
 
 // ── keyboard ──
 const MOVE: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
+function pauseAction(id: PauseRow['id']) {
+  if (id === 'resume') setMode('play');
+  if (id === 'guide') setMode('guide');
+  if (id === 'sound') {
+    sfx.muted = !sfx.muted;
+    refreshPanels();
+  }
+  if (id === 'quit') void leaveGame();
+}
+
 addEventListener('keydown', (e) => {
+  // The login screen owns the keyboard: Tab, Space and letters go to its fields.
+  if (mode === 'login') return;
   sfx.unlock();
   if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat && e.code === 'Tab') return;
@@ -176,41 +272,23 @@ addEventListener('keydown', (e) => {
   const code = e.code;
   if (code === 'KeyM' && !e.repeat) {
     sfx.muted = !sfx.muted;
-    toast(sfx.muted ? '소리 끔' : '소리 켬');
+    notice('info', sfx.muted ? '소리 끔' : '소리 켬', '', { icon: 'wave', ms: 1500 });
+    refreshPanels();
     return;
   }
   switch (mode) {
-    case 'menu': {
-      const items = menuItems();
-      if (code === 'ArrowUp' || code === 'KeyW') menuSel = (menuSel + items.length - 1) % items.length;
-      if (code === 'ArrowDown' || code === 'KeyS') menuSel = (menuSel + 1) % items.length;
-      if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'KeyW' || code === 'KeyS') {
-        confirmNew = false;
-        menuMsg = '';
-      }
-      if ((code === 'KeyE' || code === 'Enter') && !e.repeat) {
-        const it = items[menuSel];
-        if (it.off) menuMsg = '협동은 알파 단계에서 열립니다. 지금은 혼자 하기만 됩니다.';
-        else if (it.id === 'continue') startGame(false);
-        else if (saved && !confirmNew) {
-          confirmNew = true;
-          menuMsg = '저장된 흰부두를 지우고 새로 시작합니다. E를 한 번 더 누르세요.';
-        } else startGame(true);
-      }
-      break;
-    }
     case 'play': {
       if (e.repeat) break;
       if (code === 'KeyE') {
         const t = findInteract(world, world.s.players[0]);
         if (t?.kind === 'dock') {
-          const before = world.s.money;
+          // Board 11: sell the whole bag at once, then show what it came to and the upgrades.
+          dockSale = { amount: 0, salt: 0, brick: 0, gave: 0 };
           const delivered = world.s.stats.delivered;
           queue.push({ t: 'sell', pid: PID });
+          dockSel = Math.max(0, UPGRADE_ORDER.findIndex((k) => world.s.upgrades[k] < UPGRADES[k].max));
           setMode('dock');
-          const got = world.s.money - before;
-          const gave = world.s.stats.delivered - delivered;
-          dockSummary = got || gave ? `${gave ? `벽돌 ${gave}장 납품 · ` : ''}판매 +${got.toLocaleString('ko-KR')}원` : '팔 짐이 없어요. 소금을 긁어 오세요.';
+          dockSale.gave = world.s.stats.delivered - delivered;
           refreshPanels();
         } else if (t) queue.push({ t: 'interact', pid: PID });
       }
@@ -221,26 +299,31 @@ addEventListener('keydown', (e) => {
         factorySel = problem?.link === 1 ? 2 : 1;
         setMode('factory');
       }
-      if (code === 'Space') setMode('pause');
+      if (code === 'Space' || code === 'Escape') {
+        pauseSel = 0;
+        setMode('pause');
+      }
       if (code === 'Tab') setMode('chart');
       break;
     }
     case 'chart':
       if (code === 'Tab' || code === 'Escape') setMode('play');
       break;
+    case 'complete':
+      if (code === 'Tab') setMode('chart');
+      if (code === 'Escape') setMode('play');
+      break;
     case 'build': {
       if (!cursor) break;
-      const mv = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[code as 'KeyW'];
+      const mv = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[code as 'KeyW'];
       if (mv) {
         const def = BUILD[cursor.kind];
         cursor.x = Math.max(0, Math.min(world.s.w - def.w, cursor.x + mv[0]));
         cursor.y = Math.max(0, Math.min(world.s.h - def.h, cursor.y + mv[1]));
       }
       const digit = /^Digit([1-5])$/.exec(code);
-      if (code === 'ArrowLeft' || code === 'ArrowRight' || digit) {
-        const i = BUILD_ORDER.indexOf(cursor.kind);
-        const next = digit ? Number(digit[1]) - 1 : (i + (code === 'ArrowRight' ? 1 : BUILD_ORDER.length - 1)) % BUILD_ORDER.length;
-        cursor.kind = buildKind = BUILD_ORDER[next];
+      if (digit) {
+        cursor.kind = buildKind = BUILD_ORDER[Number(digit[1]) - 1];
         const def = BUILD[cursor.kind];
         cursor.x = Math.min(cursor.x, world.s.w - def.w);
         cursor.y = Math.min(cursor.y, world.s.h - def.h);
@@ -288,19 +371,31 @@ addEventListener('keydown', (e) => {
       refreshPanels();
       break;
     }
-    case 'pause':
-      if (code === 'Space' && !e.repeat) setMode('play');
+    case 'pause': {
+      const rows = pauseRows();
+      if (code === 'ArrowUp' || code === 'KeyW') pauseSel = (pauseSel + rows.length - 1) % rows.length;
+      if (code === 'ArrowDown' || code === 'KeyS') pauseSel = (pauseSel + 1) % rows.length;
+      if ((code === 'KeyE' || code === 'Enter') && !e.repeat && !rows[pauseSel].off) pauseAction(rows[pauseSel].id);
+      else if ((code === 'Space' || code === 'Escape') && !e.repeat) setMode('play');
+      else refreshPanels();
+      break;
+    }
+    case 'guide':
+      if (code === 'Escape' || code === 'Enter' || code === 'KeyE' || code === 'Space') setMode('pause');
       break;
   }
 });
 addEventListener('keyup', (e) => held.delete(e.code));
 addEventListener('blur', () => {
   held.clear();
-  if (mode === 'play') setMode('pause');
+  if (mode === 'play') {
+    pauseSel = 0;
+    setMode('pause');
+  }
 });
 // Inside an embedded frame keys only arrive after a click; take focus and unlock sound on the first one.
 addEventListener('pointerdown', () => {
-  window.focus();
+  if (mode !== 'login') window.focus();
   sfx.unlock();
 });
 
@@ -324,16 +419,20 @@ function sendHeldInput() {
 
 // ── save on leave ──
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && mode !== 'menu') writeSave();
+  if (document.hidden && mode !== 'login') writeSave();
 });
 addEventListener('pagehide', () => {
-  if (mode !== 'menu') writeSave();
+  if (mode !== 'login') writeSave();
 });
 
 // ── loop: fixed 100 ms simulation, interpolated drawing ──
 function frame(now: number) {
   const dt = Math.min(1, (now - lastFrame) / 1000);
   lastFrame = now;
+  if (mode === 'login') {
+    requestAnimationFrame(frame);
+    return;
+  }
   if (mode === 'play') {
     sendHeldInput();
     acc += dt;
@@ -347,33 +446,41 @@ function frame(now: number) {
       writeSave();
       lastSave = now;
     }
+    watchFactory(now);
   } else acc = 0;
+  void watchSession(now);
   const a = mode === 'play' ? acc / TICK : 1;
   const pos = world.s.players.map((p, i) => ({ x: prev[i].x + (p.x - prev[i].x) * a, y: prev[i].y + (p.y - prev[i].y) * a }));
   const t = now / 1000;
-  if (mode === 'build' && cursor) cursor.ok = canPlace(world, cursor.kind, cursor.x, cursor.y).ok;
+  if (mode === 'build' && cursor) {
+    const r = canPlace(world, cursor.kind, cursor.x, cursor.y);
+    cursor.ok = r.ok;
+    cursor.reason = r.reason;
+  }
   renderer.render(world, pos, t, a, {
     building: mode === 'build',
-    chart: mode === 'chart',
     play: mode === 'play',
     cursor: mode === 'build' ? cursor : null,
     mark,
     interact: mode === 'play' ? findInteract(world, world.s.players[0]) : null,
     me: PID,
+    // Solo play shows no name tags (board 02); the arrival shows mine for a moment (board 23).
+    names: [now < namesUntil ? account?.nickname ?? '' : ''],
   });
   while (sales.length && sales[0].t < world.s.time - 60) sales.shift();
   updateHud(world, sales.reduce((n, x) => n + x.amount, 0));
   renderKeys(mode, held.has('KeyF'));
-  if (mode === 'dock' || mode === 'factory') refreshPanels();
+  tickNotices();
+  if (mode === 'dock' || mode === 'factory' || mode === 'chart') refreshPanels();
   requestAnimationFrame(frame);
 }
 
-// Debug hook for automated checks: ?debug exposes the world.
+// Debug hook for automated checks: ?debug exposes the world and the signed-in account.
 if (new URLSearchParams(location.search).has('debug')) {
-  Object.assign(window, { saltway: { get world() { return world; }, queue, step, flush: flushPaused } });
+  Object.assign(window, { saltway: { get world() { return world; }, get mode() { return mode; }, queue, step, flush: flushPaused } });
 }
 
 void document.fonts?.load('13px Galmuri11').catch(() => undefined);
-stage.focus();
-setMode('menu');
+stage.classList.add('login');
+void login.start();
 requestAnimationFrame(frame);
