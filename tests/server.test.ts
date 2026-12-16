@@ -60,10 +60,14 @@ describe('server PC login', () => {
     expect(r.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Strict/);
     const n = await post('nickname', { nickname: ' 여울 ' }, c);
     expect(await n.json()).toEqual({ id: 'saltway07', nickname: '여울' });
+    // Saving the name swaps the registration session for a new one.
+    const c2 = cookieOf(n);
+    expect(c2).not.toBe(c);
+    expect((await get('me', c)).status).toBe(401);
     // Asking again keeps the first name: a retry after a dropped line reads the saved result.
-    const again = await post('nickname', { nickname: '다른이름' }, c);
+    const again = await post('nickname', { nickname: '다른이름' }, c2);
     expect((await again.json()).nickname).toBe('여울');
-    const me = await (await get('me', c)).json();
+    const me = await (await get('me', cookieOf(again))).json();
     expect(me.nickname).toBe('여울');
     const r2 = await post('login', { id: 'saltway07', password: 'correct-horse' });
     expect((await r2.json()).nickname).toBe('여울');
@@ -108,6 +112,16 @@ describe('server PC login', () => {
   it('does not serve files outside dist', async () => {
     const r = await fetch(`${base}/..%2F..%2Fetc%2Fpasswd`);
     expect([403, 404]).toContain(r.status);
+  });
+
+  it('sees accounts the admin command changes while it runs', async () => {
+    const admin = new Store(join(dir, 'accounts.json'));
+    admin.add('sol', 'green-hat-4');
+    const r = await post('login', { id: 'sol', password: 'green-hat-4' });
+    expect(r.status).toBe(200);
+    expect((await post('nickname', { nickname: '솔바람' }, cookieOf(r))).status).toBe(200);
+    new Store(join(dir, 'accounts.json')).clearNickname('sol');
+    expect((await (await post('login', { id: 'sol', password: 'green-hat-4' })).json()).nickname).toBeNull();
   });
 
   it('keeps only password hashes on disk', async () => {

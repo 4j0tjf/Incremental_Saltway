@@ -1,7 +1,7 @@
 // Accounts on the server PC: one JSON file, written whole and renamed into place so a crash
 // never leaves half a file. Passwords are kept only as scrypt hashes with their own salt.
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { checkNickname, ID_RULE, nickKey, normalizeId, PASSWORD_MIN } from './rules.mjs';
 
@@ -26,8 +26,27 @@ export class Store {
   constructor(file) {
     this.file = file;
     this.data = { accounts: {} };
-    if (existsSync(file)) this.data = JSON.parse(readFileSync(file, 'utf8'));
+    this.stamp = '';
+    this.refresh();
+  }
+
+  /** The file's change stamp, or '' when there is no file yet. */
+  stat() {
+    try {
+      const st = statSync(this.file);
+      return `${st.mtimeMs}:${st.size}`;
+    } catch {
+      return '';
+    }
+  }
+
+  /** Read the file again when someone else changed it, such as the admin command while the server runs. */
+  refresh() {
+    const stamp = this.stat();
+    if (!stamp || stamp === this.stamp) return;
+    this.data = JSON.parse(readFileSync(this.file, 'utf8'));
     this.data.accounts ??= {};
+    this.stamp = stamp;
   }
 
   save() {
@@ -35,18 +54,22 @@ export class Store {
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
     renameSync(tmp, this.file);
+    this.stamp = this.stat();
   }
 
   get(id) {
+    this.refresh();
     return this.data.accounts[normalizeId(id)] ?? null;
   }
 
   list() {
+    this.refresh();
     return Object.values(this.data.accounts);
   }
 
   /** The administrator issues accounts ahead of time (GDD 23); players never create one. */
   add(rawId, password) {
+    this.refresh();
     const id = normalizeId(rawId);
     if (!ID_RULE.test(id)) throw new Error('아이디는 영문 소문자, 숫자, _ - 로 3~20자입니다.');
     if (this.data.accounts[id]) throw new Error(`이미 있는 아이디입니다: ${id}`);
@@ -65,6 +88,7 @@ export class Store {
   }
 
   remove(rawId) {
+    this.refresh();
     const id = normalizeId(rawId);
     if (!this.data.accounts[id]) throw new Error('없는 아이디입니다.');
     delete this.data.accounts[id];

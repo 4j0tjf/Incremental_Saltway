@@ -36,6 +36,12 @@ const MIME = {
 export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
   /** token → { id, expires } */
   const sessions = new Map();
+  /** Start a session for an account and return its cookie header. */
+  const newSession = (id) => {
+    const token = randomBytes(32).toString('base64url');
+    sessions.set(token, { id, expires: now() + SESSION_MS });
+    return setCookie(token, SESSION_MS / 1000);
+  };
   /** `${ip}|${id}` → { count, first, lockedUntil } */
   const fails = new Map();
 
@@ -124,9 +130,7 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
       fails.delete(key);
       const old = sessionOf(req);
       if (old) sessions.delete(old.token);
-      const token = randomBytes(32).toString('base64url');
-      sessions.set(token, { id: a.id, expires: now() + SESSION_MS });
-      return json(res, 200, view(a), { 'Set-Cookie': setCookie(token, SESSION_MS / 1000) });
+      return json(res, 200, view(a), { 'Set-Cookie': newSession(a.id) });
     }
 
     const s = sessionOf(req);
@@ -137,7 +141,11 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
     if (path === 'nickname') {
       if (!s) return json(res, 401, { error: 'unauthorized' });
       const r = store.setNickname(s.id, body.nickname);
-      if (r.ok) return json(res, 200, view(r.account));
+      // A saved name ends the registration session: swap it for a fresh one (GDD 23).
+      if (r.ok) {
+        sessions.delete(s.token);
+        return json(res, 200, view(r.account), { 'Set-Cookie': newSession(s.id) });
+      }
       if (r.code === 'taken') return json(res, 409, { error: 'taken' });
       return json(res, 400, { error: 'rule', message: r.reason });
     }
