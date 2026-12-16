@@ -155,6 +155,7 @@ export type GameEvent =
   | { type: 'width'; narrow: boolean; width: number }
   | { type: 'water'; k: number }
   | { type: 'full' }
+  | { type: 'overflow'; n: number; pid: number }
   | { type: 'sale'; amount: number; auto: boolean; source: Source; salt?: number; brick?: number; gave?: number; pid?: number; worker?: number }
   | { type: 'firstSale' }
   | { type: 'saleTier'; tier: number }
@@ -162,6 +163,7 @@ export type GameEvent =
   | { type: 'role'; role: Role; count: number }
   | { type: 'area'; tiles: number }
   | { type: 'areaDry' }
+  | { type: 'areaAuto' }
   | { type: 'mod'; line: ModLine; tier: number; bought: boolean }
   | { type: 'rake'; pid: number; line: ModLine; k: number }
   | { type: 'echo'; k: number }

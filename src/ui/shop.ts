@@ -1,7 +1,7 @@
 // The wharf shop and the field shop U (boards 39–49): four tabs, ↑↓ items, E buys (GDD 37, 38).
 
 import {
-  absorbRadius, HIT_TIME, hitInterval, PRICE, reachOf, scrapeWidth, UPGRADE_ORDER, UPGRADE_STAT, UPGRADES, upgradeCost, upgradeLock, upgradeStat,
+  absorbRadius, HIT_TIME, hitInterval, PRICE, reachOf, saltPay, saltTenths, scrapeWidth, UPGRADE_ORDER, UPGRADE_STAT, UPGRADES, upgradeCost, upgradeLock, upgradeStat,
   yieldPerTile, type UpgradeKey,
 } from '../sim/data';
 import {
@@ -53,7 +53,7 @@ export function shopItems(st: ShopState): Item[] {
   switch (st.tab) {
     case 'up': return [...UPGRADE_ORDER];
     case 'sale': return ['buy', 'toggle', ...KEEP_PRESETS.map((n) => `keep${n}`), 'keepX'];
-    case 'crew': return ['n1', 'n5', 'hire', ...ROLES, 'minus', 'plus', 'area'];
+    case 'crew': return ['n1', 'n5', 'hire', ...ROLES, 'minus', 'plus', 'area', 'auto'];
     case 'mod': return [...MOD_LINES, 'equip', 'buy'];
   }
 }
@@ -117,6 +117,7 @@ export function shopPress(w: World, st: ShopState, p: Player): ShopResult {
       if (it === 'minus') return { cmd: { t: 'role', pid, role: st.role, delta: -1 } };
       if (it === 'plus' || (ROLES as string[]).includes(it)) return { cmd: { t: 'role', pid, role: st.role, delta: 1 } };
       if (it === 'area') return { area: true };
+      if (it === 'auto') return s.market.area ? { cmd: { t: 'areaAuto', pid } } : { error: true };
       return null;
     }
     case 'mod': {
@@ -132,21 +133,81 @@ export function shopPress(w: World, st: ShopState, p: Player): ShopResult {
   }
 }
 
+// ── mouse (GDD 37: the shop works without the keyboard) ──
+
+/** On-screen digits for 남길 소금: no keyboard needed, the estimate shown before saving (board 58). */
+function keypad(w: World, st: ShopState, p: Player): string {
+  const cap = capacity(w.s);
+  const n = Number(st.typing || '0');
+  const over = n > cap;
+  const sell = Math.max(0, p.inv.salt - n);
+  const est = saltPay(w.s.upgrades, sell, w.s.market.carry).won;
+  const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((d) => `<i data-pad="${d}">${d}</i>`).join('');
+  return `<div class="keypad"><div class="kv"><span>남길 ${n}개 → 팔 수 있는 소금</span><b>${over ? `최대 ${cap}개` : `${sell}개 · ${won(est)}`}</b></div>
+    <div class="pad">${digits}<i data-pad="back">←</i><i data-pad="clear">지우기</i></div>
+    <div class="padfoot"><i data-pad="cancel">취소</i><i data-pad="save" class="${over ? 'off' : 'go'}">저장</i></div></div>`;
+}
+
+export type ShopClick = ShopResult | { close: true } | { tab: true };
+
+/** A click inside the shop: tabs and cards only select; a button or chip carries out its action (GDD 37). */
+export function shopClick(w: World, st: ShopState, p: Player, el: Element): ShopClick {
+  const hit = (sel: string) => el.closest<HTMLElement>(sel);
+  if (hit('[data-x]')) return { close: true };
+  const pad = hit('[data-pad]')?.dataset.pad;
+  if (pad && st.typing !== null) {
+    if (pad === 'cancel') st.typing = null;
+    else if (pad === 'save') {
+      if (Number(st.typing || '0') > capacity(w.s)) return { error: true };
+      const n = Number(st.typing || '0');
+      st.typing = null;
+      return { cmd: { t: 'saleKeep', pid: p.id, n } };
+    } else if (pad === 'clear') st.typing = '';
+    else if (pad === 'back') st.typing = st.typing.slice(0, -1);
+    else if (st.typing.length < 3) st.typing = (st.typing === '0' ? '' : st.typing) + pad;
+    return { typing: true };
+  }
+  const tab = hit('[data-tab]')?.dataset.tab as ShopTab | undefined;
+  if (tab && SHOP_TABS.includes(tab)) {
+    if (tab !== st.tab) {
+      st.tab = tab;
+      st.sel = tab === 'mod' ? shopItems(st).indexOf(st.line) : 0;
+      st.typing = null;
+    }
+    return { tab: true };
+  }
+  const row = hit('[data-it]');
+  if (!row || st.typing !== null) return null;
+  const at = shopItems(st).indexOf(row.dataset.it!);
+  if (at < 0) return null;
+  const was = st.sel;
+  st.sel = at;
+  const it = row.dataset.it!;
+  if ((ROLES as string[]).includes(it)) st.role = it as Role;
+  if ((MOD_LINES as string[]).includes(it)) st.line = it as ModLine;
+  // A card only selects; a button runs. Up on a card keeps the choice when the pointer merely passes (no hover logic).
+  if (!row.dataset.act) return was === at ? null : { tab: true };
+  return shopPress(w, st, p);
+}
+
 // ── drawing ──
 
 const UP_ART: Record<UpgradeKey, string> = {
-  speed: 'up-speed', range: 'up-width', belt: 'up-belt', blade: 'up-blade', boots: 'up-boots', magnet: 'up-net', pole: 'up-pole', sort: 'up-sort',
+  speed: 'up-speed', range: 'up-width', belt: 'up-belt', blade: 'up-blade', boots: 'up-stride', magnet: 'up-net', pole: 'up-pole', sort: 'up-sort', value: 'up-value',
 };
 const UP_DESC: Record<UpgradeKey, string> = {
   speed: '같은 시간에 소금을 더 자주 긁습니다.',
   range: '한 번에 옆 칸까지 함께 긁습니다. V로 한 칸씩 팔 수도 있어요.',
   belt: '한 번 왕복에 더 많이 나릅니다.',
   blade: '두 칸마다 소금 1개를 더 얻습니다.',
-  boots: '부두와 작업지를 더 빨리 오갑니다.',
+  boots: '강화할 때마다 기본 걷는 속도가 20%씩 빨라집니다. 뗏목과 일꾼은 그대로예요.',
   magnet: '멀리서 부서진 소금도 바로 짐에 들어옵니다.',
   pole: '앞쪽의 가장 가까운 소금 칸까지 닿습니다. 건물 너머는 닿지 않아요.',
   sort: '직접 깬 칸마다 소금 1개를 더 얻습니다.',
+  value: '부두·정기 판매·일꾼이 파는 소금에 적용됩니다. 소금벽돌은 기존처럼 한 장에 6원입니다.',
 };
+/** One salt's price as text: "2.2원" (GDD 39). */
+export const unitWon = (u: World['s']['upgrades']) => `${(saltTenths(u) / 10).toFixed(1)}원`;
 const art = (name: string, cls = '') => `<img class="${cls}" src="art/${name}.svg" alt="">`;
 /** One 48 × 48 frame of the salt doll sheet: column, row (stand, carry, rake, mixed, rest, sell). */
 export const ling = (col: number, row: number, size = 48) =>
@@ -182,13 +243,13 @@ export function statChange(now: string, after: string): string {
 
 const kv = (k: string, v: string, cls = '') => `<div class="kv ${cls}"><span>${k}</span><b>${v}</b></div>`;
 /** The green button, or a dimmed one that says why not. */
-function button(text: string, ok: boolean, focused: boolean, cls = '') {
-  return `<div class="btn go ${ok ? '' : 'off'} ${focused ? 'sel' : ''} ${cls}">${ok ? keycap('E') : ''}${text}</div>`;
+function button(text: string, ok: boolean, focused: boolean, cls = '', it = '') {
+  return `<div class="btn go ${ok ? '' : 'off'} ${focused ? 'sel' : ''} ${cls}" ${it ? `data-it="${it}" data-act="1"` : ''}>${ok ? keycap('E') : ''}${text}</div>`;
 }
-function costButton(w: World, cost: number, what: string, focused: boolean) {
+function costButton(w: World, cost: number, what: string, focused: boolean, it = '') {
   const { s } = w;
-  if (s.money < cost) return button(`${won(cost)}에 ${what} · ${won(cost - s.money)} 모자라요`, false, focused);
-  return button(`${won(cost)}에 ${what}`, true, focused);
+  if (s.money < cost) return button(`${won(cost)}에 ${what} · ${won(cost - s.money)} 모자라요`, false, focused, '', it);
+  return button(`${won(cost)}에 ${what}`, true, focused, '', it);
 }
 
 function upTab(w: World, st: ShopState): string {
@@ -197,7 +258,7 @@ function upTab(w: World, st: ShopState): string {
   let banner = '';
   if (st.sale && (st.sale.amount || st.sale.gave)) {
     const parts: string[] = [];
-    if (st.sale.salt) parts.push(`소금 ${st.sale.salt}개 × ${PRICE.salt}원`);
+    if (st.sale.salt) parts.push(`소금 ${st.sale.salt}개 × ${unitWon(s.upgrades)}`);
     if (st.sale.brick) parts.push(`벽돌 ${st.sale.brick}장 × ${PRICE.brick}원`);
     if (st.sale.gave) parts.push(`벽돌 ${st.sale.gave}장 공공 납품`);
     banner = `<div class="sold"><img src="icons/coin.svg" alt=""><b>부두 판매　+${won(st.sale.amount)}</b><small>${parts.join(' · ')}</small></div>`;
@@ -209,7 +270,7 @@ function upTab(w: World, st: ShopState): string {
     const lock = upgradeLock(s.upgrades, k);
     const cost = upgradeCost(k, lv);
     const sub = `${lv} / ${d.max}${lock ? ' · 잠김' : ''}`;
-    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}">${art(UP_ART[k])}<span><b>${d.name}</b><small>${sub}</small></span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b></div>`;
+    return `<div data-it="${k}" class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}">${i === sel ? '<em class="tick">✓</em>' : ''}${art(UP_ART[k])}<span><b>${d.name}</b><small>${sub}</small></span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b></div>`;
   }).join('');
   const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
   const d = UPGRADES[k];
@@ -222,9 +283,9 @@ function upTab(w: World, st: ShopState): string {
   const change = max ? now : statChange(now, upgradeStat(k, s.upgrades, next));
   const pic = preview(w, k, next) || art(UP_ART[k], 'big');
   let btn: string;
-  if (max) btn = button(`${d.name} · 최대 단계`, false, true);
-  else if (lock) btn = button(`${lock}`, false, true);
-  else btn = costButton(w, cost, '구입', true);
+  if (max) btn = button(`${d.name} · 최대 단계`, false, true, '', k);
+  else if (lock) btn = button(`${lock}`, false, true, '', k);
+  else btn = costButton(w, cost, '구입', true, k);
   return `<div class="ups2"><div class="left">${banner}<div class="cards ${banner ? '' : 'tall'}">${cards}</div></div>
     <div class="panel detail"><h3>${d.name}<span class="pill">${max ? '최대' : `${next}단계`}</span></h3><div class="art">${pic}</div>
     <p>${lock ? `${lock}.` : UP_DESC[k]}</p>
@@ -242,28 +303,28 @@ function saleTab(w: World, st: ShopState, p: Player): string {
   const per = (n: number) => `${n}초`;
   const change = tier === 0 ? `부두 진입만 → ${per(SALE_TIERS[0].period)}` : max ? per(salePeriod(tier)) : `${per(salePeriod(tier))} → ${per(SALE_TIERS[tier].period)}`;
   let btn: string;
-  if (max) btn = button('직통 운송 · 최대 단계', false, it === 'buy');
-  else btn = costButton(w, cost, tier === 0 ? '정기 판매 시작' : '주기 단축', it === 'buy');
+  if (max) btn = button('직통 운송 · 최대 단계', false, it === 'buy', '', 'buy');
+  else btn = costButton(w, cost, tier === 0 ? '정기 판매 시작' : '주기 단축', it === 'buy', 'buy');
   const left = `<div class="panel"><h3>정기 판매<span class="pill">${tier ? `${tier} / ${SALE_TIERS.length}단계` : '미구입'}</span></h3>
     <div class="art"><i class="bell"></i></div>
     ${kv('판매 주기', change, 'go')}<div class="segs">${segs}</div>
-    <p>어디서든 내 짐의 소금을 개당 ${PRICE.salt}원에 팝니다. 부두에 들어가면 주기와 관계없이 즉시 정산합니다.</p>
+    <p>어디서든 내 짐의 소금을 개당 ${unitWon(s.upgrades)}에 팝니다. 부두에 들어가면 주기와 관계없이 즉시 정산합니다.</p>
     <div class="rows">${kv('구입 후 잔액', max ? '-' : s.money >= cost ? won(s.money - cost) : '-')}</div>${btn}</div>`;
   const on = tier > 0 && p.sell.on;
   const bag = p.inv.salt;
   const keep = p.sell.keep;
   const n = sellableSalt(p);
-  const chips = KEEP_PRESETS.map((v) => `<span class="${keep === v ? 'on' : ''} ${it === `keep${v}` ? 'sel' : ''}">${v}개</span>`).join('');
+  const chips = KEEP_PRESETS.map((v) => `<span data-it="keep${v}" data-act="1" class="${keep === v ? 'on' : ''} ${it === `keep${v}` ? 'sel' : ''}">${v}개</span>`).join('');
   const custom = !KEEP_PRESETS.includes(keep);
   const typed = st.typing !== null ? `${st.typing || '0'}개_` : custom ? `${keep}개` : '직접 입력';
   const left2 = tier ? (p.sell.on ? `다음 판매까지 ${Math.max(0, Math.ceil(p.sell.left - 1e-6))}초` : '정기 판매 꺼짐') : '정기 판매 미구입';
-  const right = `<div class="panel"><h3>내 판매 설정<span class="pill toggle ${on ? '' : 'paper'} ${it === 'toggle' ? 'sel' : ''}">${on ? '켜짐' : '꺼짐'}</span></h3>
+  const right = `<div class="panel"><h3>내 판매 설정<span data-it="toggle" data-act="1" class="pill toggle ${on ? '' : 'paper'} ${it === 'toggle' ? 'sel' : ''}">${on ? '켜짐' : '꺼짐'}</span></h3>
     <div class="rows">${kv('내 짐 · 소금', `${bag} / ${capacity(w.s)}개`, 'go')}${kv('예약된 소금', '0개')}</div>
     <div class="keephead"><b>남길 소금</b><small>개인 설정</small></div>
-    <div class="chips">${chips}<span class="${custom ? 'on' : ''} ${it === 'keepX' ? 'sel' : ''} ${st.typing !== null ? 'typing' : ''}">${typed}</span></div>
-    <div class="rows">${kv('판매 가능', `${bag} − 0 − ${keep} = ${n}개`, 'go')}</div>
-    <div class="kv hl"><span>다음 예상액</span><b>${won(on ? n * PRICE.salt : 0)}</b></div>
-    <div class="note">${left2} · 소금벽돌, 공장 창고와 회수함은 정기 판매에서 제외됩니다.</div></div>`;
+    <div class="chips">${chips}<span data-it="keepX" data-act="1" class="${custom ? 'on' : ''} ${it === 'keepX' ? 'sel' : ''} ${st.typing !== null ? 'typing' : ''}">${typed}</span></div>${st.typing !== null ? keypad(w, st, p) : ''}
+    ${st.typing !== null ? '' : `<div class="rows">${kv('판매 가능', `${bag} − 0 − ${keep} = ${n}개`, 'go')}</div>
+    <div class="kv hl"><span>다음 예상액</span><b>${won(on ? saltPay(s.upgrades, n, s.market.carry).won : 0)}</b></div>
+    <div class="note">${left2} · 소금벽돌, 공장 창고와 회수함은 정기 판매에서 제외됩니다.</div>`}</div>`;
   return `<div class="halves">${left}${right}</div>`;
 }
 
@@ -275,21 +336,24 @@ function crewTab(w: World, st: ShopState): string {
   const full = have >= WORKER_MAX;
   const q = hireCost(have, st.batch);
   let btn: string;
-  if (full) btn = `<div class="btn done ${it === 'hire' ? 'sel' : ''}">${keycap('E')}고용 완료　${have} / ${WORKER_MAX}</div>`;
-  else if (s.money < q.cost) btn = button(`${q.n}마리 고용 · ${won(q.cost)} · ${won(q.cost - s.money)} 모자라요`, false, it === 'hire');
-  else btn = button(`${q.n}마리 고용　·　${won(q.cost)}`, true, it === 'hire');
+  if (full) btn = `<div data-it="hire" data-act="1" class="btn done ${it === 'hire' ? 'sel' : ''}">${keycap('E')}고용 완료　${have} / ${WORKER_MAX}</div>`;
+  else if (s.money < q.cost) btn = button(`${q.n}마리 고용 · ${won(q.cost)} · ${won(q.cost - s.money)} 모자라요`, false, it === 'hire', '', 'hire');
+  else btn = button(`${q.n}마리 고용　·　${won(q.cost)}`, true, it === 'hire', '', 'hire');
   const left = `<div class="panel"><h3>소금 인형 고용<span class="pill">${have} / ${WORKER_MAX}마리</span></h3>
     <div class="art lings">${ling(1, 1, 72)}${ling(0, 0, 112)}${ling(2, 2, 72)}</div>
-    <p>떨어진 소금을 줍고 지정한 염전을 파는 소금 인형입니다. 유지비는 없어요.</p>
-    <div class="chips two"><span class="${st.batch === 1 ? 'on' : ''} ${it === 'n1' ? 'sel' : ''}">1마리씩</span><span class="${st.batch === 5 ? 'on' : ''} ${it === 'n5' ? 'sel' : ''}">5마리씩</span></div>
+    <p>떨어진 소금을 먼저 줍고, 없으면 가까운 소금층을 캐서 팔아요. 고용만 하면 구역을 정하지 않아도 바로 일합니다. 유지비는 없어요.</p>
+    <div class="chips two"><span data-it="n1" data-act="1" class="${st.batch === 1 ? 'on' : ''} ${it === 'n1' ? 'sel' : ''}">1마리씩</span><span data-it="n5" data-act="1" class="${st.batch === 5 ? 'on' : ''} ${it === 'n5' ? 'sel' : ''}">5마리씩</span></div>
     <div class="rows">${full ? kv('군도 고용 한도', `${WORKER_MAX}마리`, 'go') : kv('고용 후 잔액', s.money >= q.cost ? won(s.money - q.cost) : '-', 'go')}</div>${btn}</div>`;
-  const roles = ROLES.map((r) => `<div class="${st.role === r ? 'on' : ''} ${it === r ? 'sel' : ''}">${ling(0, ROLE_ROW[r], 44)}<b>${ROLE_INFO[r].name}</b><b class="n">${roleCount(s, r)}마리</b><small>${ROLE_INFO[r].desc}</small></div>`).join('');
+  const roles = ROLES.map((r) => `<div data-it="${r}" class="${st.role === r ? 'on' : ''} ${it === r ? 'sel' : ''}">${ling(0, ROLE_ROW[r], 44)}<b>${ROLE_INFO[r].name}</b><b class="n">${roleCount(s, r)}마리</b><small>${ROLE_INFO[r].desc}</small></div>`).join('');
   const other = st.role === 'idle' ? '혼합' : '대기';
-  const area = m.area ? `작업 구역 다시 지정　·　지금 ${m.area.w} × ${m.area.h}칸` : `작업 구역 지정　·　최대 ${AREA_MAX} × ${AREA_MAX}칸`;
+  const area = m.area ? `구역 다시 지정　·　지금 ${m.area.w} × ${m.area.h}칸` : `구역 지정 (선택)　·　최대 ${AREA_MAX} × ${AREA_MAX}칸`;
+  const mode = m.area ? (m.dry ? '지정 구역을 다 캤어요 · 구역 밖은 파지 않아요' : '지정 작업 · 구역 안만 채취해요') : '자동 탐색 · 가까운 소금층부터 채취해요';
   const right = `<div class="panel"><h3>역할 배정<small class="free">역할 변경 무료</small></h3>
     <div class="roles">${roles}</div>
-    <div class="shift"><span class="${it === 'minus' ? 'sel' : ''}">− 1</span><small>${ROLE_INFO[st.role].name} ↔ ${other}</small><span class="${it === 'plus' ? 'sel' : ''}">+ 1</span></div>
-    <div class="btn go ${it === 'area' ? 'sel' : ''}">${keycap('E')}<img src="icons/chart.svg" alt="">${area}</div></div>`;
+    <div class="shift"><span data-it="minus" data-act="1" class="${it === 'minus' ? 'sel' : ''}">− 1</span><small>${ROLE_INFO[st.role].name} ↔ ${other}</small><span data-it="plus" data-act="1" class="${it === 'plus' ? 'sel' : ''}">+ 1</span></div>
+    <div class="kv"><span>작업 방식</span><b>${mode}</b></div>
+    <div class="btn go ${it === 'area' ? 'sel' : ''}" data-it="area" data-act="1">${keycap('E')}<img src="icons/chart.svg" alt="">${area}</div>
+    <div class="btn ${m.area ? 'go' : 'off'} ${it === 'auto' ? 'sel' : ''}" data-it="auto" data-act="1">${m.area ? keycap('E') : ''}자동으로 전환${m.area ? '' : ' · 이미 자동 탐색 중'}</div></div>`;
   return `<div class="halves">${left}${right}</div>`;
 }
 
@@ -315,7 +379,7 @@ function modNote(w: World, p: Player, line: ModLine): string {
 function modTab(w: World, st: ShopState, p: Player): string {
   const { s } = w;
   const it = shopItems(st)[st.sel];
-  const lines = MOD_LINES.map((l) => `<div class="${st.line === l ? 'on' : ''} ${it === l ? 'sel' : ''}">${art(`rake-${l}`)}<span><b>${MODS[l].name}　${s.market.mods[l]} / 3${p.mod === l ? '<em>장착</em>' : ''}</b><small>${MODS[l].sub}</small></span></div>`).join('');
+  const lines = MOD_LINES.map((l) => `<div data-it="${l}" class="${st.line === l ? 'on' : ''} ${it === l ? 'sel' : ''}">${art(`rake-${l}`)}<span><b>${MODS[l].name}　${s.market.mods[l]} / 3${p.mod === l ? '<em>장착</em>' : ''}</b><small>${MODS[l].sub}</small></span></div>`).join('');
   const line = st.line;
   const def = MODS[line];
   const tier = s.market.mods[line];
@@ -325,12 +389,12 @@ function modTab(w: World, st: ShopState, p: Player): string {
     return `<div class="${owned ? 'own' : next ? 'next' : ''}"><i>0${i + 1}</i><span><b>${name}</b><small>${text}</small></span><b class="price">${owned ? '보유' : won(MOD_COST[i])}</b></div>`;
   }).join('');
   const worn = p.mod === line;
-  const equip = `<div class="btn ${tier && !worn ? 'go' : 'off'} ${it === 'equip' ? 'sel' : ''} free">${worn ? '장착 중' : '무료 장착'}</div>`;
+  const equip = `<div data-it="equip" data-act="1" class="btn ${tier && !worn ? 'go' : 'off'} ${it === 'equip' ? 'sel' : ''} free">${worn ? '장착 중' : '무료 장착'}</div>`;
   let buy: string;
-  if (tier >= MOD_COST.length) buy = button(`${def.final} · 최종 형태 완성`, false, it === 'buy');
+  if (tier >= MOD_COST.length) buy = button(`${def.final} · 최종 형태 완성`, false, it === 'buy', '', 'buy');
   else {
     const cost = MOD_COST[tier];
-    buy = s.money < cost ? button(`${won(cost)}에 개조 · ${won(cost - s.money)} 모자라요`, false, it === 'buy') : button(`${won(cost)}에 개조 · 잔액 ${won(s.money - cost)}`, true, it === 'buy');
+    buy = s.money < cost ? button(`${won(cost)}에 개조 · ${won(cost - s.money)} 모자라요`, false, it === 'buy', '', 'buy') : button(`${won(cost)}에 개조 · 잔액 ${won(s.money - cost)}`, true, it === 'buy', '', 'buy');
   }
   return `<div class="mods"><div class="lines">${lines}</div>
     <div class="panel"><div class="hero ${MOD_TONE[line]}">${art(`rake-${line}`)}<span><b>${def.final}<em>최종 형태</em></b><small>${def.pitch}</small><u>${modNote(w, p, line)}</u></span></div>
@@ -343,13 +407,13 @@ const TAB_ICON: Record<ShopTab, string> = {
 
 export function renderShop(w: World, st: ShopState, p: Player) {
   const field = st.from === 'field';
-  const tabs = SHOP_TABS.map((t) => `<span class="${t === st.tab ? 'on' : ''}">${TAB_ICON[t]}${TAB_NAME[t]}</span>`).join('');
+  const tabs = SHOP_TABS.map((t) => `<span data-tab="${t}" class="${t === st.tab ? 'on' : ''}">${TAB_ICON[t]}${TAB_NAME[t]}</span>`).join('');
   let body = '';
   if (st.tab === 'up') body = upTab(w, st);
   if (st.tab === 'sale') body = saleTab(w, st, p);
   if (st.tab === 'crew') body = crewTab(w, st);
   if (st.tab === 'mod') body = modTab(w, st, p);
   set('modal', `<h2><img src="icons/anchor.svg" alt="">흰부두 ${field ? '현장 상점' : '장비 상점'}<span class="tag">${field ? 'U 현장 구매' : '부두'}</span>
-    <span class="fund"><img src="icons/coin.svg" alt="">보유 자금 <b>${won(w.s.money)}</b></span><span class="x">✕</span></h2>
+    <span class="fund"><img src="icons/coin.svg" alt="">보유 자금 <b>${won(w.s.money)}</b></span><span class="x" data-x="1" title="닫기">✕</span></h2>
     <div class="stabs">${tabs}</div>${body}`);
 }

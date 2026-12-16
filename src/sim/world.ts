@@ -1,5 +1,5 @@
 import {
-  BUILD, buildCost, UPGRADES, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
+  BUILD, buildCost, UPGRADES, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, saltPay, saltTenths, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
   upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
@@ -294,9 +294,9 @@ export function goalStep(w: World, p: Player): GoalStep | null {
   const cost = key === 'sale' ? SALE_TIERS[0].cost : upgradeCost(key, s.upgrades[key]);
   const name = key === 'sale' ? '정기 판매 1단계' : `${UPGRADES[key].name} ${s.upgrades[key] + 1}단계`;
   if (s.money >= cost) return { stage: 'buy', key, name, cost, have: s.money, need: cost };
-  const worth = (p.inv.salt + s.recovery.salt) * PRICE.salt + (p.inv.brick + s.recovery.brick) * PRICE.brick;
+  const worth = saltPay(s.upgrades, p.inv.salt + s.recovery.salt, s.market.carry).won + (p.inv.brick + s.recovery.brick) * PRICE.brick;
   if (s.money + worth >= cost) return { stage: 'sell', key, name, cost, have: worth, need: cost - s.money };
-  const need = Math.ceil((cost - s.money) / PRICE.salt);
+  const need = Math.ceil(((cost - s.money) * 10) / saltTenths(s.upgrades));
   return { stage: 'collect', key, name, cost, have: Math.min(p.inv.salt + s.recovery.salt, need), need };
 }
 

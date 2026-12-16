@@ -1,7 +1,7 @@
 // The lighthouse post office, expansion phase 1 (GDD 33–36): the notebook, three letters at 흰부두,
 // the three sluice missions on 물때섬, stamps and the first three pieces of gear.
 // Everything here is shared progress kept in the save; only the tracked mission is per player.
-import { BASE_SPEED, INTERACT_RANGE, TICK } from './data';
+import { INTERACT_RANGE, TICK, walkSpeed } from './data';
 import { DX, DY, T, type Decor, type Dir, type Player, type SimState, type World } from './types';
 
 export type MissionId = 1 | 2 | 3 | 25 | 26 | 27;
@@ -667,4 +667,4 @@ export function guidePath(p: Player, m: Rect, walk: (x: number, y: number) => bo
 }
 
 /** Walking speed is the same on the island; boots count there too. */
-export const speedOf = (s: SimState) => BASE_SPEED * (1 + 0.1 * s.upgrades.boots);
+export const speedOf = (s: SimState) => walkSpeed(s.upgrades);

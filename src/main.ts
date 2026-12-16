@@ -10,14 +10,14 @@ import {
 import { notebookEntries, renderGear, renderIsles, renderNotebook, renderRebuild, updatePostHud } from './ui/post';
 import { drawMinimap, placeLabel } from './render/minimap';
 import { Renderer, VIEW_H, VIEW_W, type BuildCursor } from './render/renderer';
-import { loadArt, type Icons } from './render/sprites';
+import { loadArt, TILE, type Icons } from './render/sprites';
 import { createAuth, type Account } from './net/auth';
 import { Sfx } from './ui/audio';
 import {
   clearNotices, keycap, LINE, notice, renderChart, renderComplete, renderFactory, renderGuide, renderKeys, renderPause, renderSheet, set, show, tickNotices, updateHud,
   won, type Mode, type PauseRow,
 } from './ui/hud';
-import { newShop, recommendedUpgrade, renderShop, shopMove, shopPress, shopTab, type DockSale, type ShopState } from './ui/shop';
+import { newShop, recommendedUpgrade, renderShop, shopClick, shopMove, shopPress, shopTab, type DockSale, type ShopResult, type ShopState } from './ui/shop';
 import { LoginScreen } from './ui/login';
 
 const ICON_NAMES = ['anchor', 'bolt', 'box', 'brick', 'buoy', 'chart', 'clock', 'coin', 'dock', 'factory', 'flag', 'gear', 'hammer', 'press', 'pump', 'rake', 'salt', 'wave'];
@@ -70,6 +70,8 @@ let shop: ShopState = newShop('dock');
 let lastDock: { sale: DockSale; at: number } | null = null;
 /** Picking a work area (board 44): the cursor and the first corner once set. */
 let areaPick: { x: number; y: number; corner: { x: number; y: number } | null } | null = null;
+/** Salt sent to the recovery box while the bag is full, told as one banner (GDD 9). */
+const overflow = { n: 0, since: -1 };
 /** Periodic and worker sales are told as 5-second sums (GDD 37). */
 const saleSums: Record<'sale' | 'crew', { salt: number; amount: number; since: number }> = {
   sale: { salt: 0, amount: 0, since: -1 }, crew: { salt: 0, amount: 0, since: -1 },
@@ -264,12 +266,16 @@ function handleEvents() {
         break;
       }
       case 'full': {
-        // GDD 37: point at a shorter period or a bigger bag.
+        // GDD 9: the bag is full but scraping goes on; say it once (GDD 37 hints at what to do about it).
+        const cap = capacity(world.s);
         const text = !world.s.market.opened ? '부두의 동전 무늬 칸에 들어가면 바로 팔려요.'
           : !world.s.market.sale ? 'U → 자동 판매에서 정기 판매를 사면 어디서든 팔려요.'
-          : 'U에서 판매 주기를 줄이거나 허리띠로 짐을 늘리세요.';
-        notice('warn', '짐이 가득 참', text, { icon: 'box' });
-        sfx.play('error');
+          : '판매 주기를 줄이거나 허리띠로 짐을 늘리세요.';
+        notice('info', `내 짐 ${cap}/${cap} · 계속 채집 가능`, text, { icon: 'box' });
+        break;
+      }
+      case 'overflow': {
+        if (e.pid === PID) overflow.n += e.n, overflow.since = overflow.since < 0 ? world.s.time : overflow.since;
         break;
       }
       case 'width': notice('info', e.narrow ? '한 칸 긁기' : `넓게 긁기 · ${e.width}칸`, e.narrow ? '좁은 수로를 낼 때 써요. V로 다시 넓혀요.' : '', { icon: 'rake', ms: 1800 }); break;
@@ -311,7 +317,8 @@ function handleEvents() {
         break;
       case 'role': sfx.play('hit'); break;
       case 'area': notice('ok', '작업 구역 지정', `채취 가능 ${e.tiles}칸 · 채취와 혼합 일꾼이 파요.`, { icon: 'chart' }); writeSave(); break;
-      case 'areaDry': notice('info', '작업 구역이 비었어요', 'U → 염전 일꾼에서 새 구역을 지정하세요.', { icon: 'chart', key: 'U', ms: 5000 }); break;
+      case 'areaAuto': notice('ok', '자동 탐색으로 전환', '구역 제한을 풀고 가까운 소금층부터 캐요.', { icon: 'chart' }); writeSave(); break;
+      case 'areaDry': notice('info', '작업 구역이 비었어요', '구역 밖은 파지 않아요. U → 염전 일꾼에서 새 구역을 정하거나 자동으로 전환하세요.', { icon: 'chart', key: 'U', ms: 5000 }); break;
       case 'mod': {
         const d = MODS[e.line];
         if (e.bought) notice('ok', `${d.tiers[e.tier - 1][0]} · ${d.name} ${e.tier}단계`, d.tiers[e.tier - 1][1], { icon: `art/rake-${e.line}.svg`, ms: 4000 });
@@ -337,7 +344,8 @@ function handleEvents() {
         notice('ok', `${UPGRADES[e.key].name} ${e.level}단계`, UPGRADES[e.key].per, { icon: 'coin' });
         sfx.play('build');
         // The first trade moves on to the periodic sale, later ones to the next upgrade (GDD 23).
-        if (mode === 'shop') {
+        // A mouse purchase keeps its card, with the new step, price and balance (GDD 37).
+        if (mode === 'shop' && !byMouse) {
           if (world.s.goal <= 1 && !world.s.market.sale) {
             shop.tab = 'sale';
             shop.sel = 0;
@@ -450,6 +458,60 @@ function openShop(from: ShopState['from']) {
   setMode('shop');
 }
 
+/** True while a shop click is carried out, so a purchase keeps its card. */
+let byMouse = false;
+
+/** Carry out what a shop key or click asked for. True when the shop was left for the map. */
+function runShop(r: ShopResult): boolean {
+  if (r && 'cmd' in r) {
+    queue.push(r.cmd);
+    flushPaused();
+  } else if (r && 'area' in r) {
+    openArea();
+    return true;
+  } else if (r && 'error' in r) sfx.play('error');
+  return false;
+}
+
+// Mouse in the shop: tabs, cards, buttons, chips and the number pad; ✕ closes, right-click backs out (GDD 37).
+const modalEl = document.getElementById('modal')!;
+modalEl.addEventListener('click', (e) => {
+  if (mode !== 'shop') return;
+  const el = e.target as Element;
+  // A held or double-clicked button is one purchase.
+  if (e.detail > 1 && el.closest('.btn')) return;
+  const r = shopClick(world, shop, me(), el);
+  if (r && 'close' in r) setMode('play');
+  else if (r && 'tab' in r) refreshPanels();
+  else {
+    byMouse = true;
+    const left = runShop(r);
+    byMouse = false;
+    if (!left) refreshPanels();
+  }
+});
+modalEl.addEventListener('contextmenu', (e) => {
+  if (mode !== 'shop') return;
+  e.preventDefault();
+  if (shop.typing !== null) {
+    shop.typing = null;
+    refreshPanels();
+  } else setMode('play');
+});
+
+/** The corner button for the shop: 상점 열기 on the dock, 현장 상점 once the first sale is done (GDD 37). */
+const shopBtn = document.getElementById('shopbtn')!;
+shopBtn.addEventListener('click', () => {
+  if (mode !== 'play') return;
+  if (me().inDock) openShop('dock');
+  else if (world.s.market.opened) openShop('field');
+});
+function updateShopBtn() {
+  const on = mode === 'play' && me().at === 'main' && (me().inDock || world.s.market.opened);
+  shopBtn.classList.toggle('hidden', !on);
+  if (on) shopBtn.textContent = me().inDock ? '상점 열기' : '현장 상점';
+}
+
 /** Board 44: from the shop's 구역 지정 to a cursor on the map, starting at the player's feet or the current area. */
 function openArea() {
   const p = me();
@@ -468,6 +530,70 @@ function pickedArea(): Area | null {
   return clampArea(world.s, { x, y, w: Math.abs(c.x - areaPick.x) + 1, h: Math.abs(c.y - areaPick.y) + 1 });
 }
 
+/** E or the confirm button: the first press sets the first corner, the second confirms. True once the shop is back. */
+function areaPress(): boolean {
+  if (!areaPick) return false;
+  if (!areaPick.corner) {
+    areaPick.corner = { x: areaPick.x, y: areaPick.y };
+    refreshPanels();
+    return false;
+  }
+  const a = pickedArea()!;
+  if (areaInfo(world.s, a).dig) {
+    queue.push({ t: 'area', pid: PID, area: a });
+    flushPaused();
+    shop.tab = 'crew';
+    setMode('shop');
+    return true;
+  }
+  notice('warn', '채취할 소금이 없어요', '소금층이 있는 곳을 골라 주세요.', { icon: 'chart' });
+  sfx.play('error');
+  refreshPanels();
+  return false;
+}
+
+/** Esc or right-click: drop the first corner, then leave for the shop. True once the shop is back. */
+function areaBack(): boolean {
+  if (!areaPick) return false;
+  if (areaPick.corner) {
+    areaPick.corner = null;
+    refreshPanels();
+    return false;
+  }
+  setMode('shop');
+  return true;
+}
+
+// Mouse on the map while picking: the cursor follows the pointer, a click sets a corner (GDD 37).
+const viewEl = document.getElementById('view') as HTMLCanvasElement;
+function areaCursorAt(e: MouseEvent) {
+  if (mode !== 'area' || !areaPick) return false;
+  const r = viewEl.getBoundingClientRect();
+  const tx = Math.floor((renderer.camX + ((e.clientX - r.left) / r.width) * VIEW_W) / TILE);
+  const ty = Math.floor((renderer.camY + ((e.clientY - r.top) / r.height) * VIEW_H) / TILE);
+  if (tx < 0 || ty < 0 || tx >= world.s.w || ty >= world.s.h) return true;
+  const c = areaPick.corner;
+  areaPick.x = c ? Math.max(c.x - AREA_MAX + 1, Math.min(c.x + AREA_MAX - 1, tx)) : tx;
+  areaPick.y = c ? Math.max(c.y - AREA_MAX + 1, Math.min(c.y + AREA_MAX - 1, ty)) : ty;
+  return true;
+}
+viewEl.addEventListener('mousemove', (e) => {
+  if (areaCursorAt(e)) refreshPanels();
+});
+viewEl.addEventListener('click', (e) => {
+  if (!areaCursorAt(e)) return;
+  if (!areaPick!.corner) areaPress();
+  else refreshPanels(); // the second click only moves the far corner; ‘확정’ confirms
+});
+viewEl.addEventListener('contextmenu', (e) => {
+  if (mode !== 'area') return;
+  e.preventDefault();
+  areaBack();
+});
+document.getElementById('sheet')!.addEventListener('click', (e) => {
+  if (mode === 'area' && (e.target as Element).closest('[data-ok]')) areaPress();
+});
+
 /** The area preview panel (board 44): size, diggable tiles, skipped ones, and where the sea will come in. */
 function renderArea() {
   const a = pickedArea();
@@ -481,11 +607,17 @@ function renderArea() {
     <div class="kv"><span>보호 대상</span><b>${info.guarded}칸</b></div>
     <div class="kv"><span>새 물길</span><b>${info.wet.length}칸</b></div>
     <div class="note">물결 표시는 채취 후 물이 들어오는 길입니다. × 표시는 건너뜁니다. 최대 ${AREA_MAX} × ${AREA_MAX}칸.</div>
-    <div class="btn go ${areaPick.corner && info.dig ? '' : 'off'}">${keycap('E')}${areaPick.corner ? '이 구역으로 확정' : '여기를 첫 모서리로'}</div>`);
+    <div data-ok="1" class="btn go ${areaPick.corner && info.dig ? '' : 'off'}">${keycap('E')}${areaPick.corner ? '이 구역으로 확정' : '여기를 첫 모서리로'}</div>
+    <div class="note">마우스: 클릭으로 모서리 · 확정 버튼 · 우클릭으로 취소</div>`);
 }
 
 /** Periodic and worker sales: one notice per source every five seconds of play (GDD 37). */
 function tellSales() {
+  if (overflow.since >= 0 && world.s.time - overflow.since >= 2 - 1e-6) {
+    notice('info', `회수함 +${overflow.n}`, '', { icon: 'box', ms: 1800 });
+    overflow.n = 0;
+    overflow.since = -1;
+  }
   for (const src of ['sale', 'crew'] as const) {
     const sum = saleSums[src];
     if (sum.since < 0 || world.s.time - sum.since < 5 - 1e-6) continue;
@@ -720,14 +852,7 @@ addEventListener('keydown', (e) => {
       if (code === 'ArrowUp' || code === 'KeyW') shopMove(shop, -1);
       if (code === 'ArrowDown' || code === 'KeyS') shopMove(shop, 1);
       if (code === 'KeyE' && !e.repeat) {
-        const r = shopPress(world, shop, me());
-        if (r && 'cmd' in r) {
-          queue.push(r.cmd);
-          flushPaused();
-        } else if (r && 'area' in r) {
-          openArea();
-          break;
-        } else if (r && 'error' in r) sfx.play('error');
+        if (runShop(shopPress(world, shop, me()))) break;
       }
       if (code === 'Escape' || (code === 'KeyU' && !e.repeat && shop.from === 'field')) {
         setMode('play');
@@ -750,26 +875,10 @@ addEventListener('keydown', (e) => {
         }
       }
       if ((code === 'KeyE' || code === 'Enter') && !e.repeat) {
-        if (!areaPick.corner) areaPick.corner = { x: areaPick.x, y: areaPick.y };
-        else {
-          const a = pickedArea()!;
-          if (areaInfo(world.s, a).dig) {
-            queue.push({ t: 'area', pid: PID, area: a });
-            flushPaused();
-            shop.tab = 'crew';
-            setMode('shop');
-            break;
-          }
-          notice('warn', '채취할 소금이 없어요', '소금층이 있는 곳을 골라 주세요.', { icon: 'chart' });
-          sfx.play('error');
-        }
+        if (areaPress()) break;
       }
       if (code === 'Escape') {
-        if (areaPick.corner) areaPick.corner = null;
-        else {
-          setMode('shop');
-          break;
-        }
+        if (areaBack()) break;
       }
       refreshPanels();
       break;
@@ -878,6 +987,7 @@ function frame(now: number) {
   while (sales.length && sales[0].t < world.s.time - 60) sales.shift();
   updateHud(world, sales.reduce((n, x) => n + x.amount, 0));
   updatePostHud(world, me());
+  updateShopBtn();
   const keyCtx = {
     notebook: notebookOpen(world.s), isle: me().at === 'tide', route: routeOpen(world.s),
     field: world.s.market.opened, dock: me().inDock, corner: !!areaPick?.corner,

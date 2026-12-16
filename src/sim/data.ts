@@ -56,7 +56,7 @@ export const SHIP_TIME = 0.5;
 export const SHIP_CAP = 20;
 export const WHEEL_MIN_WATER = 2;
 
-export type UpgradeKey = 'speed' | 'range' | 'belt' | 'blade' | 'boots' | 'magnet' | 'pole' | 'sort';
+export type UpgradeKey = 'speed' | 'range' | 'belt' | 'blade' | 'boots' | 'magnet' | 'pole' | 'sort' | 'value';
 export interface UpgradeDef {
   name: string;
   max: number;
@@ -64,23 +64,24 @@ export interface UpgradeDef {
   per: string; // effect per level, for display
   needs?: UpgradeKey; // must own one level of this first
 }
-/** The eight basic upgrades at 흰부두 (GDD 11, prices from GDD 37). Bought once with shared money, they apply to every player. */
+/** The nine basic upgrades at 흰부두 (GDD 11, 37, 39). Bought once with shared money, they apply to every player. */
 export const UPGRADES: Record<UpgradeKey, UpgradeDef> = {
   speed: { name: '채집 속도', max: 5, base: 10, per: '타격 빈도 +20%' },
   range: { name: '채집 범위', max: 2, base: 20, per: '정면 좌우 각 1칸 추가' },
   belt: { name: '허리띠', max: 6, base: 30, per: '적재량 +5칸' },
   blade: { name: '넓은 날', max: 1, base: 40, per: '직접 수율 +50%' },
-  boots: { name: '장화', max: 5, base: 50, per: '이동 속도 +10%' },
+  boots: { name: '장화', max: 5, base: 50, per: '기본 보행 속도 +20%' },
   magnet: { name: '흡착망', max: 4, base: 60, per: '자동 회수 반경 +0.5칸' },
   pole: { name: '장대', max: 3, base: 70, per: '전방 도달 거리 +1칸' },
   sort: { name: '소금 선별', max: 1, base: 100, per: '완파한 칸마다 +1개', needs: 'blade' },
+  value: { name: '소금 단가', max: 4, base: 30, per: '소금 1개당 +0.2원' },
 };
 /** Shop order, which is also the recommended buying order (GDD 8). */
-export const UPGRADE_ORDER: UpgradeKey[] = ['speed', 'range', 'belt', 'blade', 'boots', 'magnet', 'pole', 'sort'];
+export const UPGRADE_ORDER: UpgradeKey[] = ['speed', 'range', 'belt', 'blade', 'boots', 'magnet', 'pole', 'sort', 'value'];
 export type Upgrades = Record<UpgradeKey, number>;
-export const noUpgrades = (): Upgrades => ({ speed: 0, range: 0, belt: 0, blade: 0, boots: 0, magnet: 0, pole: 0, sort: 0 });
+export const noUpgrades = (): Upgrades => ({ speed: 0, range: 0, belt: 0, blade: 0, boots: 0, magnet: 0, pole: 0, sort: 0, value: 0 });
 
-/** Upgrade price for the next level: ceil(B × 1.4^L) for the basic eight (GDD 11, 28). */
+/** Upgrade price for the next level: ceil(B × 1.4^L) for the basic nine (GDD 11, 28). */
 export function upgradeCost(key: UpgradeKey, level: number): number {
   return Math.ceil(UPGRADES[key].base * 1.4 ** level - 1e-9);
 }
@@ -106,6 +107,18 @@ export const reachOf = (u: Upgrades) => 1 + u.pole;
 export const absorbRadius = (u: Upgrades) => BASE_ABSORB + 0.5 * u.magnet;
 /** Salt per broken tile before fractions: 1 + 0.5 × blade + sort (GDD 28). */
 export const yieldPerTile = (u: Upgrades) => 1 + 0.5 * u.blade + u.sort;
+/** Walking speed in tiles per second: the base plus 20% of it per 장화 level, 4 → 8 (GDD 39). */
+export const walkSpeed = (u: Upgrades) => BASE_SPEED * (1 + 0.2 * u.boots);
+/** What one salt sells for, in tenths of a won: 20 + 2 × 소금 단가 level (GDD 39). Bricks stay at 6. */
+export const saltTenths = (u: Upgrades) => 20 + 2 * u.value;
+/**
+ * Money for n salt at the current price, carrying the leftover tenths of a won (GDD 39).
+ * Returns the won paid and the new carry; the caller stores the carry only when it really sells.
+ */
+export function saltPay(u: Upgrades, n: number, carry: number): { won: number; carry: number } {
+  const total = n * saltTenths(u) + carry;
+  return { won: Math.floor(total / 10), carry: total % 10 };
+}
 export const capacityOf = (u: Upgrades) => BASE_CAPACITY + 5 * u.belt;
 
 const trim = (n: number) => String(Math.round(n * 100) / 100);
@@ -118,16 +131,17 @@ export function upgradeStat(key: UpgradeKey, u: Upgrades, level: number): string
     case 'belt': return `${capacityOf(at)}칸`;
     case 'blade':
     case 'sort': return `${trim(10 * yieldPerTile(at))}개`;
-    case 'boots': return `초당 ${trim(BASE_SPEED * (1 + 0.1 * at.boots))}칸`;
+    case 'boots': return `초당 ${trim(walkSpeed(at))}칸`;
     case 'magnet': return `${trim(absorbRadius(at))}칸`;
     case 'pole': return `${reachOf(at)}칸`;
+    case 'value': return `${(saltTenths(at) / 10).toFixed(1)}원`;
   }
 }
 
 /** What the number in upgradeStat measures. */
 export const UPGRADE_STAT: Record<UpgradeKey, string> = {
   speed: '타격 간격', range: '채집 폭', belt: '적재량', blade: '소금 10칸 수확',
-  boots: '이동 속도', magnet: '자동 회수 반경', pole: '전방 도달 거리', sort: '소금 10칸 수확',
+  boots: '이동 속도', value: '소금 개당 가격', magnet: '자동 회수 반경', pole: '전방 도달 거리', sort: '소금 10칸 수확',
 };
 
 /** Building price with n of the same kind already owned: ceil(B × (1 + 0.05n)); buoys fixed (GDD 28). */

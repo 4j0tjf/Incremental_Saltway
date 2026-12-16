@@ -404,3 +404,22 @@ small { font-size: 13px; }
 .work .detail .eff { font-size: 17px; margin: 0 0 8px; }
 .work .detail .kv span { display: flex; gap: 10px; align-items: center; }
 .work .detail p { font-size: 16px; color: var(--brown); line-height: 1.6; }
+
+/* ── mouse shop (GDD 37): clickable cards, keypad, corner button ── */
+#modal.shop [data-it], #modal.shop [data-tab], #modal.shop [data-x], #modal.shop [data-pad] { cursor: pointer; }
+#modal.shop .ups2 .cards > div:hover:not(.on) { box-shadow: inset 0 0 0 2px #d99a52; }
+#modal.shop .stabs span:hover:not(.on) { filter: brightness(1.12); }
+#modal.shop .btn.off[data-it] { cursor: not-allowed; }
+.ups2 .cards > div .tick { position: absolute; right: 6px; top: 4px; font-style: normal; font-size: 14px; color: #6b3520; }
+.ups2 .cards > div { position: relative; }
+.keypad { margin-top: 10px; padding: 8px; border: 2px solid #ae6534; border-radius: 6px; background: #fbd994; }
+.keypad .pad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 8px 0; }
+.keypad i { display: grid; place-items: center; height: 38px; font-style: normal; font-size: 18px; font-weight: 700; background: #f6c27c; border-radius: 4px; box-shadow: inset 0 -3px #c9823f; }
+.keypad i:hover { filter: brightness(1.08); }
+.keypad .padfoot { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.keypad .padfoot i.go { background: var(--go, #6fbf5f); box-shadow: inset 0 -3px #3f8a34; color: #fff; }
+.keypad .padfoot i.off { opacity: 0.5; }
+#shopbtn { position: absolute; left: 20px; top: 62px; z-index: 4; padding: 6px 16px; font: inherit; font-size: 18px; font-weight: 700; color: #462015; background: var(--pick, #ffd35c); border: 2px solid #6b3520; border-radius: 5px; box-shadow: inset 0 -4px #df7d29, 0 3px #4e2217; cursor: pointer; }
+#shopbtn:hover { filter: brightness(1.08); }
+#sheet [data-ok] { cursor: pointer; }
+.ups2 .cards > div:last-child:nth-child(odd) { grid-column: 1 / -1; }

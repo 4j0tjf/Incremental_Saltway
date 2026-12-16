@@ -1,4 +1,4 @@
-import { BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, PRICE, upgradeCost, type BuildKind } from '../sim/data';
+import { BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, saltPay, upgradeCost, type BuildKind } from '../sim/data';
 import { recentLedger, SALE_TIERS, sellableSalt, SOURCE_NAME, SOURCES } from '../sim/market';
 import { DX, DY, type Building, type World } from '../sim/types';
 import { buildingAt, capacity, diagnose, goalStep, intakeRate, invTotal, josa, priceOf, traceSegment, utilization } from '../sim/world';
@@ -95,7 +95,7 @@ function saleLine(w: World): string {
   const sec = Math.max(0, Math.ceil(p.sell.left - 1e-6));
   // Nothing to sell because all of it is kept back: say so rather than "+0원".
   if (!n && p.sell.keep && p.inv.salt) return `다음 판매 ${sec}초 · 소금 ${p.sell.keep}개까지 남김`;
-  return `다음 판매 ${sec}초 · 예상 +${won(n * PRICE.salt)}`;
+  return `다음 판매 ${sec}초 · 예상 +${won(saltPay(s.upgrades, n, s.market.carry).won)}`;
 }
 
 /** Board 45: what each source brought in over the last minute, once there is more than one way to earn. */

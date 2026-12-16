@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GOAL_BRICKS, hitInterval, type UpgradeKey } from '../src/sim/data';
-import { hireCost, inSaleZone, MOD_COST, prismBonus, rushHit, SALE_TIERS } from '../src/sim/market';
+import { GOAL_BRICKS, hitInterval, saltPay, upgradeCost, walkSpeed, type UpgradeKey } from '../src/sim/data';
+import { dockQuote, hireCost, inSaleZone, MOD_COST, prismBonus, rushHit, SALE_TIERS } from '../src/sim/market';
 import { deserialize, serialize } from '../src/sim/save';
 import { step, type Command } from '../src/sim/step';
 import { T, type Dir, type World } from '../src/sim/types';
@@ -151,7 +151,9 @@ describe('salt workers (GDD 37)', () => {
     const p = w.s.players[0];
     w.s.money = 22;
     w.s.drops.push({ x: 0, y: 15, n: 7 });
-    step(w, [{ t: 'hire', pid: 1, count: 2 }]);
+    // 수거 전담: mixed dolls would also dig now, which makes salt (GDD 37).
+    step(w, [{ t: 'hire', pid: 1, count: 2 }, { t: 'role', pid: 1, role: 'collect', delta: 1 }, { t: 'role', pid: 1, role: 'collect', delta: 1 }]);
+    expect(w.s.market.workers.map((o) => o.role)).toEqual(['collect', 'collect']);
     const sold = () => w.s.market.ledger.crew / 2;
     for (let i = 0; i < 150; i++) {
       step(w);
@@ -173,6 +175,48 @@ describe('salt workers (GDD 37)', () => {
     expect(w.s.stats.removed).toBe(removed + 1);
     run(w, 60);
     expect(w.s.market.ledger.crew).toBeGreaterThan(0);
+  });
+});
+
+describe('workers without an area (GDD 37 자동 탐색)', () => {
+  it('a digger hired with no area walks to the nearest salt and digs on its own', () => {
+    const w = createWorld();
+    w.s.money = 10;
+    step(w, [{ t: 'hire', pid: 1, count: 1 }, { t: 'role', pid: 1, role: 'dig', delta: 1 }]);
+    expect(w.s.market.area).toBeNull();
+    const removed = w.s.stats.removed;
+    run(w, 400);
+    expect(w.s.stats.removed).toBeGreaterThan(removed);
+    expect(w.s.market.ledger.crew).toBeGreaterThan(0);
+    expect(w.events.some((e) => e.type === 'areaDry')).toBe(false);
+  });
+
+  it('a mixed worker with no area still picks up drops first, then digs', () => {
+    const w = createWorld();
+    w.s.money = 10;
+    w.s.drops.push({ x: 0, y: 15, n: 2 });
+    step(w, [{ t: 'hire', pid: 1, count: 1 }]);
+    run(w, 600);
+    expect(w.s.drops).toEqual([]);
+    expect(w.s.market.ledger.crew).toBeGreaterThan(2 * 2 - 1);
+  });
+
+  it('a chosen area runs dry once, and 자동으로 전환 lifts the limit', () => {
+    const w = createWorld();
+    w.s.money = 10;
+    step(w, [{ t: 'hire', pid: 1, count: 1 }, { t: 'role', pid: 1, role: 'dig', delta: 1 }, { t: 'area', pid: 1, area: { x: 3, y: 17, w: 1, h: 1 } }]);
+    // Use the area up by hand, as a player would.
+    const k = idx(w.s, 3, 17);
+    w.s.tile[k] = T.Flat;
+    run(w, 30);
+    expect(w.events.filter((e) => e.type === 'areaDry')).toHaveLength(1);
+    const removed = w.s.stats.removed;
+    run(w, 100);
+    expect(w.s.stats.removed).toBe(removed); // nothing outside the area is dug
+    step(w, [{ t: 'areaAuto', pid: 1 }]);
+    expect(w.s.market.area).toBeNull();
+    run(w, 400);
+    expect(w.s.stats.removed).toBeGreaterThan(removed);
   });
 });
 
@@ -300,5 +344,60 @@ describe('field shop and saves (GDD 37)', () => {
     expect(b.s.players[0].sell).toEqual({ on: true, keep: 0, left: 0 });
     expect(b.s.players[0].inDock).toBe(true);
     expect(capacity(b.s)).toBe(50);
+  });
+});
+
+describe('소금 단가 (GDD 39)', () => {
+  it('prices the four levels at 30, 42, 59 and 83 won', () => {
+    expect([0, 1, 2, 3].map((l) => upgradeCost('value', l))).toEqual([30, 42, 59, 83]);
+  });
+
+  it('sells at 2 + 0.2 × level and carries the leftover tenths of a won', () => {
+    const w = createWorld();
+    w.s.upgrades.value = 1;
+    expect(saltPay(w.s.upgrades, 3, 0)).toEqual({ won: 6, carry: 6 });
+    expect(saltPay(w.s.upgrades, 2, 6)).toEqual({ won: 5, carry: 0 });
+    w.s.upgrades.value = 4;
+    expect(saltPay(w.s.upgrades, 40, 0).won).toBe(112);
+    expect(saltPay(w.s.upgrades, 30, 0).won).toBe(84);
+  });
+
+  it('settles a dock entry at the current price and keeps the carry between sales', () => {
+    const w = createWorld();
+    w.s.upgrades.value = 1;
+    const p = w.s.players[0];
+    p.inv.salt = 3;
+    walkIn(w);
+    step(w);
+    expect(w.s.money).toBe(6);
+    expect(w.s.market.carry).toBe(6);
+    p.inv.salt = 2;
+    walkIn(w);
+    step(w);
+    expect(w.s.money).toBe(11); // the same as selling 5 at once
+    expect(w.s.market.carry).toBe(0);
+  });
+
+  it('does not charge or pay a quote before the real sale', () => {
+    const w = createWorld();
+    w.s.upgrades.value = 2;
+    const p = w.s.players[0];
+    p.inv.salt = 5;
+    expect(dockQuote(w.s, p).amount).toBe(12);
+    expect(w.s.market.carry).toBe(0);
+  });
+
+  it('walks 20% faster per 장화 level, 4 → 8 tiles a second', () => {
+    expect([0, 1, 5].map((l) => walkSpeed({ ...createWorld().s.upgrades, boots: l }))).toEqual([4, 4.8, 8]);
+  });
+
+  it('reads a save from before 소금 단가 as level 0 with no carry', () => {
+    const w = createWorld();
+    const file = JSON.parse(serialize(w));
+    delete file.s.upgrades.value;
+    delete file.s.market.carry;
+    const b = deserialize(JSON.stringify(file))!.world;
+    expect(b.s.upgrades.value).toBe(0);
+    expect(b.s.market.carry).toBe(0);
   });
 });

@@ -5,7 +5,7 @@ import {
 } from './data';
 import { START } from './map';
 import {
-  buyMod, buySale, clearSecond, earn, equipMod, hire, inSaleZone, prismBonus, protectedTile, rakeClock, rushHit, salesTick, setArea, shiftRole,
+  buyMod, buySale, clearArea, clearSecond, earn, equipMod, hire, inSaleZone, prismBonus, protectedTile, rakeClock, rushHit, salesTick, setArea, shiftRole,
   workersTick, wornTier, type Area, type ModLine, type Role,
 } from './market';
 import { equip, isleWalkable, postInteract, postTick, sail, speedOf, track, type GearKey } from './post';
@@ -34,6 +34,7 @@ export type Command =
   | { t: 'hire'; pid: number; count: number }
   | { t: 'role'; pid: number; role: Role; delta: 1 | -1 }
   | { t: 'area'; pid: number; area: Area }
+  | { t: 'areaAuto'; pid: number }
   | { t: 'modBuy'; pid: number; line: ModLine }
   | { t: 'modEquip'; pid: number; line: ModLine };
 
@@ -247,6 +248,9 @@ function apply(w: World, c: Command) {
     case 'area':
       setArea(w, c.area);
       break;
+    case 'areaAuto':
+      clearArea(w);
+      break;
     case 'modBuy':
       buyMod(w, p, c.line);
       break;
@@ -318,15 +322,14 @@ function scrape(w: World, p: Player, dt: number) {
   const { s } = w;
   const targets = p.scraping ? scrapeTargets(w, p) : [];
   if (!targets.length) {
-    p.stuck = false;
+    if (invTotal(p.inv) < capacity(s)) p.stuck = false; // moving between tiles must not repeat the notice
     return;
   }
-  if (invTotal(p.inv) >= capacity(s)) {
-    if (!p.stuck) w.events.push({ type: 'full' });
-    p.stuck = true;
-    return;
-  }
-  p.stuck = false;
+  // A full bag does not stop scraping (GDD 9): the overflow goes to the recovery box or stays on the tile.
+  // `stuck` only marks "full" so the notice is sent once per fill-up.
+  const full = invTotal(p.inv) >= capacity(s);
+  if (full && !p.stuck) w.events.push({ type: 'full' });
+  p.stuck = full;
   const r = p.rake;
   const gain = dt / hitTime(s, p);
   // Damage on top of the steady scrape this tick, per tile; `carried` is 쐐기's stored damage, never carried again.
@@ -416,7 +419,9 @@ function reward(w: World, p: Player, x: number, y: number, whole: number, anywhe
   else {
     const space = Math.max(0, capacity(s) - invTotal(p.inv));
     p.inv.salt += Math.min(whole, space);
-    s.recovery.salt += Math.max(0, whole - space); // overflow goes to the recovery box (GDD 9)
+    const over = Math.max(0, whole - space);
+    s.recovery.salt += over; // overflow goes to the recovery box without paying anything (GDD 9)
+    if (over) w.events.push({ type: 'overflow', n: over, pid: p.id });
   }
   return dropped;
 }
