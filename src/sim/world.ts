@@ -1,8 +1,9 @@
 import {
-  BUILD, buildCost, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
+  BUILD, buildCost, UPGRADES, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
   upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
+import { inSaleZone, newMarket, newRake, newSell, normalizeMarket, rushBonus, SALE_TIERS } from './market';
 import { newPost, normalizePost, postProps } from './post';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
 
@@ -10,7 +11,13 @@ export const emptyInv = (): Inv => ({ salt: 0, brick: 0 });
 export const invTotal = (v: Inv) => v.salt + v.brick;
 
 export function newPlayer(id: number): Player {
-  return { id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0, at: 'main', track: 0 };
+  const p: Player = {
+    id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0, at: 'main', track: 0,
+    inDock: false, sell: newSell(), mod: null, rake: newRake(),
+  };
+  // Arriving on the dock is not walking into it (GDD 37).
+  p.inDock = inSaleZone(p);
+  return p;
 }
 
 export function createState(seed = 1): SimState {
@@ -33,6 +40,7 @@ export function createState(seed = 1): SimState {
     goal: 0,
     power: { supply: 0, demand: 0, ratio: 1 },
     post: newPost(),
+    market: newMarket(),
   };
 }
 
@@ -60,6 +68,8 @@ export function createWorld(s: SimState = createState()): World {
   }
   // Saves from before the post office start with an empty notebook (GDD 36).
   normalizePost(s);
+  // Saves from before the field shop: nothing new bought, U open if they already sold (GDD 37).
+  normalizeMarket(s);
   // The village is fixed scenery: lay out the current one, leaving room for whatever already stands there.
   const taken = new Set<number>();
   for (const b of s.buildings) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) taken.add(y * s.w + x);
@@ -89,9 +99,10 @@ export function capacity(s: SimState) {
   return capacityOf(s.upgrades) + (s.post.gear.includes('bag') ? 5 : 0);
 }
 
-/** Seconds per hit: the speed upgrade, plus 10%p with the 덧날 on (GDD 35). */
-export function hitTime(s: SimState) {
-  return hitInterval(s.upgrades, s.post.gear.includes('edge') ? 0.1 : 0);
+/** Seconds per hit: the speed upgrade, plus 10%p with the 덧날 on (GDD 35), and this player's 연타 (GDD 38). */
+export function hitTime(s: SimState, p?: Player) {
+  const rush = rushBonus(s, p);
+  return hitInterval(s.upgrades, (s.post.gear.includes('edge') ? 0.1 : 0) + rush.extra, rush.surge);
 }
 
 /** Village scenery and the post office's props, which change with the letters. */
@@ -258,8 +269,10 @@ function distToRect(px: number, py: number, b: Building) {
 
 export interface GoalStep {
   stage: 'collect' | 'sell' | 'buy';
-  /** The upgrade being saved for. */
-  key: UpgradeKey;
+  /** What is being saved for: an upgrade, or the periodic sale's first tier. */
+  key: UpgradeKey | 'sale';
+  /** "채집 속도 1단계", "정기 판매 1단계". */
+  name: string;
   cost: number;
   /** collect: salt in hand and salt needed. sell: the expected sale. buy: money and price. */
   have: number;
@@ -267,20 +280,24 @@ export interface GoalStep {
 }
 
 /**
- * Where the player is on the first two goals: collect enough salt, sell it at the dock, buy (GDD 8, 22).
- * Goal 1 aims at the first recommended upgrade not owned yet. Null after those goals.
+ * Where the player is on the first two goals: collect salt, walk into the dock to sell, open the shop and buy
+ * (GDD 8, 23). Goal 1 points at the periodic sale, or if it is bought, the first upgrade not owned yet.
+ * A step already done is skipped. Null after those goals.
  */
 export function goalStep(w: World, p: Player): GoalStep | null {
   const { s } = w;
   if (s.goal > 1) return null;
-  const key = s.goal === 0 ? 'speed' : UPGRADE_ORDER.find((k) => !s.upgrades[k] && !upgradeLock(s.upgrades, k));
+  let key: GoalStep['key'] | undefined;
+  if (s.goal === 0) key = 'speed';
+  else key = !s.market.sale ? 'sale' : UPGRADE_ORDER.find((k) => !s.upgrades[k] && !upgradeLock(s.upgrades, k));
   if (!key) return null;
-  const cost = upgradeCost(key, s.upgrades[key]);
-  if (s.money >= cost) return { stage: 'buy', key, cost, have: s.money, need: cost };
+  const cost = key === 'sale' ? SALE_TIERS[0].cost : upgradeCost(key, s.upgrades[key]);
+  const name = key === 'sale' ? '정기 판매 1단계' : `${UPGRADES[key].name} ${s.upgrades[key] + 1}단계`;
+  if (s.money >= cost) return { stage: 'buy', key, name, cost, have: s.money, need: cost };
   const worth = (p.inv.salt + s.recovery.salt) * PRICE.salt + (p.inv.brick + s.recovery.brick) * PRICE.brick;
-  if (s.money + worth >= cost) return { stage: 'sell', key, cost, have: worth, need: cost - s.money };
+  if (s.money + worth >= cost) return { stage: 'sell', key, name, cost, have: worth, need: cost - s.money };
   const need = Math.ceil((cost - s.money) / PRICE.salt);
-  return { stage: 'collect', key, cost, have: Math.min(p.inv.salt + s.recovery.salt, need), need };
+  return { stage: 'collect', key, name, cost, have: Math.min(p.inv.salt + s.recovery.salt, need), need };
 }
 
 /** What E would do right now for this player. */

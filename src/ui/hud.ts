@@ -1,7 +1,5 @@
-import {
-  BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, UPGRADE_ORDER, UPGRADES, upgradeCost,
-  absorbRadius, reachOf, scrapeWidth, UPGRADE_STAT, upgradeLock, upgradeStat, type BuildKind, type UpgradeKey,
-} from '../sim/data';
+import { BUILD, BUILD_ORDER, FLOW_INTERVAL, GOAL_BRICKS, GOAL_REMOVE, GOALS, INTAKE_CAP, PRESS_OUT_CAP, PRICE, upgradeCost, type BuildKind } from '../sim/data';
+import { recentLedger, SALE_TIERS, sellableSalt, SOURCE_NAME, SOURCES } from '../sim/market';
 import { DX, DY, type Building, type World } from '../sim/types';
 import { buildingAt, capacity, diagnose, goalStep, intakeRate, invTotal, josa, priceOf, traceSegment, utilization } from '../sim/world';
 import type { BuildCursor } from '../render/renderer';
@@ -20,7 +18,7 @@ export function set(id: string, html: string, prop: 'innerHTML' | 'textContent' 
 export const icon = (name: string, size = 28) => `<img src="icons/${name}.svg" alt="" width="${size}" height="${size}">`;
 export const keycap = (k: string) => `<span class="key">${k}</span>`;
 
-export type Mode = 'login' | 'play' | 'build' | 'factory' | 'dock' | 'pause' | 'guide' | 'chart' | 'complete' | 'notebook' | 'isles' | 'rebuild' | 'gear';
+export type Mode = 'login' | 'play' | 'build' | 'factory' | 'shop' | 'area' | 'pause' | 'guide' | 'chart' | 'complete' | 'notebook' | 'isles' | 'rebuild' | 'gear';
 
 const ICON: Record<string, string> = { intake: 'pump', wheel: 'gear', press: 'press', buoy: 'buoy', shipper: 'dock', dock: 'anchor' };
 const DIR_NAME = ['↑ 북쪽', '→ 동쪽', '↓ 남쪽', '← 서쪽'];
@@ -56,19 +54,59 @@ function goalHtml(w: World): string {
   }
 }
 
-/** Goals 1 and 2 in three steps: collect, sell at the dock, buy (GDD 8, 22). Placeholder until the #6 mockup. */
+/**
+ * Goals 1 and 2 in three steps: collect, walk into the dock, open the shop and buy (GDD 8, 23, boards 30A–30C, 38).
+ * A step already done is skipped.
+ */
 function firstGoals(w: World, head: string): string {
-  const st = goalStep(w, w.s.players[0]);
+  const { s } = w;
+  const p = s.players[0];
+  const st = goalStep(w, p);
   if (!st) return head;
   const steps = ['모으기', '판매', '구입'];
   const at = ['collect', 'sell', 'buy'].indexOf(st.stage);
   const chips = `<div class="steps">${steps.map((t, i) => `<i class="${i < at ? 'done' : i === at ? 'on' : ''}">${i + 1} ${t}</i>`).join('')}</div>`;
-  const name = `${UPGRADES[st.key].name} ${w.s.upgrades[st.key] + 1}단계`;
+  const shop = s.market.opened && !inDockZone(p) ? `${keycap('U')} 현장 상점` : `${keycap('E')} 상점 열기`;
   switch (st.stage) {
-    case 'collect': return `${head}${chips}<div class="line"><span>${icon('salt', 20)} 소금 ${st.need}개 모으기</span><b>${st.have} / ${st.need}</b></div>${bar(st.have, st.need, 'green')}<div class="hint">부두 옆 무른 소금층을 F로 길게 긁는다. 다 모으면 ${name} · ${won(st.cost)}.</div>`;
-    case 'sell': return `${head}${chips}<div class="line"><span>${icon('anchor', 20)} 부두에서 E로 판매</span><b>예상 ${won(st.have)}</b></div><div class="hint">부두에 다가가 E를 누르면 짐을 한 번에 판다.</div>`;
-    case 'buy': return `${head}${chips}<div class="line"><span>${icon('coin', 20)} ${name}</span><b>${won(st.cost)}</b></div><div class="hint">부두에서 E로 상점을 열고 ${name}을 고른다.</div>`;
+    case 'collect': return `${head}${chips}<div class="line"><span>${icon('salt', 20)} 소금 ${st.need}개 모으기</span><b>${st.have} / ${st.need}</b></div>${bar(st.have, st.need, 'green')}<div class="hint">부두 옆 무른 소금층을 F로 길게 긁는다. 다 모으면 ${st.name} · ${won(st.cost)}.</div>`;
+    case 'sell': return `${head}${chips}<div class="line"><span>${icon('anchor', 20)} 표시된 부두에 들어가 판매</span><b>예상 +${won(st.have)}</b></div><div class="hint">동전 무늬 칸에 들어가기만 하면 바로 팔린다. E는 상점만 연다.</div>`;
+    case 'buy': {
+      // Board 38: after the first sale both 10-won buys fit in the 20 won just earned.
+      if (s.goal === 0 && !s.market.sale && s.money >= upgradeCost('speed', 0) + SALE_TIERS[0].cost) {
+        return `<h3>${icon('flag', 26)}첫 강화 준비 완료</h3><div class="hint">남은 ${won(s.money)}으로 두 가지를 바로 구매할 수 있어요.</div>
+          <div class="line"><span>채집 속도 1단계</span><b>${won(upgradeCost('speed', 0))}</b></div><div class="line"><span>정기 판매 1단계</span><b>${won(SALE_TIERS[0].cost)}</b></div>
+          <div class="btn go small">${shop}</div>`;
+      }
+      const sub = st.key === 'sale' ? ' · 5초마다' : '';
+      return `${head}${chips}<div class="line"><span>${icon('coin', 20)} ${st.name}${sub}</span><b>${won(st.cost)}</b></div><div class="btn go small">${shop}</div>`;
+    }
   }
+}
+
+const inDockZone = (p: World['s']['players'][number]) => p.inDock;
+
+/** Under the bag: the next periodic sale and what it should bring (GDD 37). Shown even with the key guide off. */
+function saleLine(w: World): string {
+  const { s } = w;
+  const p = s.players[0];
+  if (!s.market.sale) return '';
+  if (!p.sell.on) return '정기 판매 꺼짐 · U에서 켜기';
+  const n = sellableSalt(p);
+  const sec = Math.max(0, Math.ceil(p.sell.left - 1e-6));
+  // Nothing to sell because all of it is kept back: say so rather than "+0원".
+  if (!n && p.sell.keep && p.inv.salt) return `다음 판매 ${sec}초 · 소금 ${p.sell.keep}개까지 남김`;
+  return `다음 판매 ${sec}초 · 예상 +${won(n * PRICE.salt)}`;
+}
+
+/** Board 45: what each source brought in over the last minute, once there is more than one way to earn. */
+function ledgerHtml(w: World): string {
+  const { s } = w;
+  const m = s.market;
+  if (!m.sale && !m.workers.length) return '';
+  const r = recentLedger(s);
+  const total = SOURCES.reduce((a, k) => a + r[k], 0);
+  const name = (k: (typeof SOURCES)[number]) => (k === 'crew' ? `일꾼 ${m.workers.length}마리` : SOURCE_NAME[k]);
+  return `<h3>${icon('coin', 24)}최근 1분 매출</h3>${SOURCES.map((k) => `<div class="line"><span>${name(k)}</span><b>${r[k] ? `+${won(r[k])}` : '0원'}</b></div>`).join('')}<div class="line sum"><span>합계</span><b>${won(total)}</b></div>`;
 }
 
 export function updateHud(w: World, incomePerMin: number) {
@@ -80,6 +118,12 @@ export function updateHud(w: World, incomePerMin: number) {
   if (!el.classList.contains(st.cls)) el.className = `frame ${st.cls}`;
   set('money', won(s.money), 'textContent');
   set('bag', `${invTotal(p.inv)} / ${capacity(s)}`, 'textContent');
+  const sl = saleLine(w);
+  set('saleline', sl, 'textContent');
+  show('saleline', !!sl);
+  const lg = ledgerHtml(w);
+  set('ledger', lg);
+  show('ledger', !!lg);
   const rate = s.stats.removedTimes.length;
   set('rate', `분당 소금층 ${rate}칸${incomePerMin > 0 ? ` · 분당 +${won(incomePerMin)}` : ''}`, 'textContent');
   const rec = s.recovery.salt + s.recovery.brick;
@@ -90,10 +134,11 @@ export function updateHud(w: World, incomePerMin: number) {
 /** Key, label, optional icon. The bar shows only what the current task can use (GDD 9). */
 const KEYS: Record<Mode, [string, string, string?][]> = {
   login: [],
-  play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['V', '폭'], ['E', '상호작용'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
+  play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['V', '폭'], ['E', '상호작용'], ['U', '현장 상점', 'coin'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
   build: [['1~5', '설비'], ['WASD', '이동'], ['R', '회전'], ['E', '설치'], ['X', '철거'], ['Esc', '취소']],
   factory: [['← →', '설비 선택'], ['E', '위치 표시'], ['Esc', '닫기']],
-  dock: [['방향키', '선택'], ['E', '구입'], ['Esc', '닫기']],
+  shop: [['← →', '상점 탭'], ['↑↓', '항목 선택'], ['E', '선택 / 구입'], ['Esc', '닫기']],
+  area: [['WASD', '커서 이동'], ['E', '구역 확정'], ['Esc', '취소']],
   pause: [['↑↓', '선택'], ['E', '확인'], ['Space', '계속하기']],
   guide: [['Esc', '돌아가기']],
   chart: [['Tab', '해도 닫기'], ['Esc', '돌아가기']],
@@ -107,6 +152,12 @@ const KEYS: Record<Mode, [string, string, string?][]> = {
 const ISLE_KEYS: [string, string, string?][] = [['WASD', '이동'], ['E', '수문 조작'], ['J', '우편 수첩'], ['Tab', '해도', 'chart'], ['Space', '정지']];
 
 export interface KeyContext {
+  /** U opens the field shop: after the first dock sale (GDD 37). */
+  field: boolean;
+  /** Standing in the dock's sale zone: E opens the shop (board 38). */
+  dock: boolean;
+  /** Picking a work area: the first corner is set. */
+  corner: boolean;
   /** The notebook is open: J joins the bar (GDD 33). */
   notebook: boolean;
   /** The player is on 물때섬. */
@@ -123,7 +174,10 @@ export function renderKeys(mode: Mode, scraping: boolean, width: string | null, 
   if (keys.classList.contains('dark') !== dark) keys.classList.toggle('dark', dark);
   let base = KEYS[mode];
   if (mode === 'play' && c.isle) base = ISLE_KEYS;
+  else if (mode === 'play' && c.dock) base = [['E', '상점 열기', 'anchor'], ...(c.field ? [['U', '현장 상점', 'coin'] as [string, string, string]] : [])];
   else if (mode === 'play' && c.notebook) base = [...base.slice(0, 4), ['J', '수첩'], ...base.slice(4)];
+  if (mode === 'play' && !c.field) base = base.filter(([k]) => k !== 'U');
+  if (mode === 'area') base = [['WASD', '커서 이동'], ['E', c.corner ? '구역 확정' : '첫 모서리'], ['Esc', '취소']];
   if (mode === 'chart' && c.route) base = [['Tab', '곁섬 해도'], ['Esc', '닫기']];
   if (mode === 'isles' && c.isle) base = [['방향키', '섬 선택'], ['E', '흰부두로 귀항'], ['Tab', '본항 해도'], ['Esc', '닫기']];
   const list = base.filter(([k]) => k !== 'V' || width).map(([k, t, ic]): [string, string, string?] => (k === 'V' ? [k, width!, ic] : [k, t, ic]));
@@ -195,7 +249,7 @@ export function clearNotices() {
   notices.length = 0;
 }
 
-export function show(id: 'sheet' | 'modal' | 'goal' | 'side', on: boolean) {
+export function show(id: 'sheet' | 'modal' | 'goal' | 'side' | 'saleline' | 'ledger' | 'keys', on: boolean) {
   $(id).classList.toggle('hidden', !on);
 }
 
@@ -349,100 +403,6 @@ export function renderFactory(w: World, sel: number) {
     <div class="btn go" style="margin-top:14px">${keycap('E')}${btn}</div>`);
 }
 
-// ── wharf (board 11) ──
-
-export interface DockSale {
-  amount: number;
-  salt: number;
-  brick: number;
-  /** Bricks handed in for the public delivery before the rest was sold. */
-  gave: number;
-}
-
-// Icons as on board 37; the salt-crystal sprite stands for sorting.
-const UP_ICON: Record<UpgradeKey, string> = {
-  speed: 'icons/clock.svg', range: 'icons/rake.svg', belt: 'icons/box.svg', blade: 'icons/salt.svg',
-  boots: 'icons/wave.svg', magnet: 'icons/gear.svg', pole: 'icons/rake.svg', sort: 'art/crystals.svg',
-};
-const UP_HINT: Record<UpgradeKey, string> = {
-  speed: '같은 시간에 더 많이 긁어요.',
-  range: 'V로 한 칸씩 팔 수도 있어요.',
-  belt: '한 번 왕복에 더 많이 날라요.',
-  blade: '두 칸마다 소금 1개를 더 얻어요.',
-  boots: '부두와 작업지를 더 빨리 오가요.',
-  magnet: '멀리서 부서진 소금도 바로 가방에 들어와요.',
-  pole: '앞쪽의 가장 가까운 소금 칸까지 닿아요. 건물 너머는 닿지 않아요.',
-  sort: '직접 깬 칸마다 소금 1개를 더 얻어요.',
-};
-
-/** "1칸" → "3칸" reads "1 → 3칸", "초당 4칸" → "초당 4.4칸" reads "초당 4 → 4.4칸" (board 37). */
-export function statChange(now: string, after: string): string {
-  const re = /^(.*?)(\d+(?:\.\d+)?)(.*)$/;
-  const a = re.exec(now);
-  const b = re.exec(after);
-  if (!a || !b || a[1] !== b[1] || a[3] !== b[3]) return `${now} → ${after}`;
-  return `${a[1]}${a[2]} → ${b[2]}${a[3]}`;
-}
-
-/** Tiles for the detail preview: the player and the cells the upgrade reaches, on a 7 × 3 patch of salt. */
-function preview(w: World, k: UpgradeKey, level: number): string {
-  const u = { ...w.s.upgrades, [k]: level };
-  let me = -1;
-  const lit = new Set<number>();
-  if (k === 'range') for (let i = 0; i < scrapeWidth(u); i++) lit.add(7 + 3 - (scrapeWidth(u) - 1) / 2 + i);
-  else if (k === 'pole') {
-    me = 7;
-    lit.add(7 + reachOf(u));
-  } else if (k === 'magnet') {
-    me = 10;
-    for (let i = 0; i < 21; i++) if (i !== me && Math.hypot((i % 7) - 3, Math.floor(i / 7) - 1) <= absorbRadius(u) + 1e-9) lit.add(i);
-  } else return '';
-  const cells = Array.from({ length: 21 }, (_, i) => `<i class="${lit.has(i) ? 'lit' : ''}">${i === me ? '<img src="art/player-1.svg" alt="">' : ''}</i>`);
-  return `<div class="tiles">${cells.join('')}</div>`;
-}
-
-export function renderDock(w: World, sel: number, sale: DockSale) {
-  const { s } = w;
-  // Header: what the trip sold, then the money (board 37 "판매 후 잔액").
-  const sold: string[] = [];
-  if (sale.salt) sold.push(`소금 ${sale.salt}개`);
-  if (sale.brick) sold.push(`소금벽돌 ${sale.brick}장`);
-  const parts: string[] = [];
-  if (sold.length) parts.push(`${sold.join(' · ')} 판매 +${won(sale.amount)}`);
-  if (sale.gave) parts.push(`벽돌 ${sale.gave}장 공공 납품`);
-  const head = parts.length ? `${parts.join(' · ')}　판매 후 잔액 ${won(s.money)}` : `보유 자금 ${won(s.money)}`;
-  const cards = UPGRADE_ORDER.map((k, i) => {
-    const d = UPGRADES[k];
-    const lv = s.upgrades[k];
-    const max = lv >= d.max;
-    const lock = upgradeLock(s.upgrades, k);
-    const cost = upgradeCost(k, lv);
-    const sub = lock ? `${UPGRADES[d.needs!].name} 필요` : `${lv} / ${d.max}`;
-    const price = max ? '최대' : won(cost);
-    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}"><img src="${UP_ICON[k]}" alt=""><span><b>${d.name}</b><small>${sub}</small></span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${price}</b></div>`;
-  }).join('');
-  const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
-  const d = UPGRADES[k];
-  const lv = s.upgrades[k];
-  const max = lv >= d.max;
-  const cost = upgradeCost(k, lv);
-  const lock = upgradeLock(s.upgrades, k);
-  const next = max ? lv : lv + 1;
-  const now = upgradeStat(k, s.upgrades, lv);
-  const change = max ? now : statChange(now, upgradeStat(k, s.upgrades, next));
-  const pic = preview(w, k, next) || `<div class="big">${change}</div>`;
-  const detail = `<div class="detail"><h3>${d.name}　${max ? '최대 단계' : `${next}단계`}</h3><div class="pic">${pic}</div>
-    <div class="stat"><img src="${UP_ICON[k]}" alt="">${UPGRADE_STAT[k]}<b>${change}</b></div><p>${lock ? `${lock}.` : UP_HINT[k]}</p></div>`;
-  let btn: string;
-  if (max) btn = `<div class="btn go off">${d.name} · 최대 단계</div>`;
-  else if (lock) btn = `<div class="btn go off">${d.name} · ${lock}</div>`;
-  else if (s.money < cost) btn = `<div class="btn go off">${won(cost)}에 구입 · ${won(cost - s.money)} 모자라요</div>`;
-  else btn = `<div class="btn go">${keycap('E')}${won(cost)}에 구입 · 잔액 ${won(s.money - cost)}</div>`;
-  set('modal', `<h2>${icon('anchor')}흰부두 장비 상점<span class="note">${head}</span></h2>
-    <div class="shop"><div class="cards">${cards}</div>${detail}</div>
-    ${btn}`);
-}
-
 // ── sea chart (board 12) ──
 
 export interface CrewRow {
@@ -473,7 +433,7 @@ export function renderChart(w: World, crew: CrewRow[], solo: boolean) {
 // ── pause (board 18) ──
 
 export interface PauseRow {
-  id: 'resume' | 'guide' | 'sound' | 'keys' | 'quit';
+  id: 'resume' | 'guide' | 'hints' | 'sound' | 'keys' | 'quit';
   title: string;
   sub: string;
   right: string;
@@ -487,7 +447,7 @@ export function renderPause(rows: PauseRow[], sel: number, solo: boolean) {
 }
 
 const GUIDE: [string, string][] = [
-  ['WASD · 방향키', '이동'], ['F (길게)', '앞 소금층 긁기 · 떼도 진행 유지'], ['V', '한 칸 · 넓게 긁기 전환'], ['E', '상호작용 · 부두에서 하역'], ['J', '우편 수첩 · 편지 추적'], ['B', '건설 열기'],
+  ['WASD · 방향키', '이동'], ['F (길게)', '앞 소금층 긁기 · 떼도 진행 유지'], ['V', '한 칸 · 넓게 긁기 전환'], ['부두 진입', '짐 자동 판매'], ['E', '상호작용 · 부두 상점'], ['U', '현장 상점 · 첫 판매 후'], ['J', '우편 수첩 · 편지 추적'], ['B', '건설 열기'],
   ['1~5', '건설할 설비 고르기'], ['R', '부표 방향 돌리기'], ['X', '건설 중 철거'], ['Q', '공장 점검'],
   ['Tab', '해도'], ['Space', '일시정지'], ['M', '소리 켜기 · 끄기'], ['Esc', '창 닫기'],
 ];

@@ -1,4 +1,6 @@
 import { BUILD, ITEM_NAME, TICK, type BuildKind } from '../sim/data';
+import { DOCK } from '../sim/map';
+import { dockQuote, inSaleZone, MOD_LINES, protectedTile, ROLE_INFO, WORKER_LOAD, wornTier, type Area, type ModLine, type Worker } from '../sim/market';
 import {
   active, BARREL_TIME, BUOY_GOAL, guidePath, isDone, ISLE, ISLE_H, ISLE_W, isleMission, isleWalkable, MARKED, markerOf, TEST_BUOY, WAREHOUSE,
   type MissionId, type PostTarget,
@@ -9,7 +11,7 @@ import { allDecor, hitTime, idx, isWaterType, traceSegment, type InteractTarget 
 import { lookAt } from './look';
 import {
   decorRect, drawArrow, drawBarrel, drawBell, drawBlocked, drawBuilding, drawCrystal, drawDecor, drawDock, drawFlowMark, drawFx, drawItem, drawPaperBoat, drawPin,
-  drawPlace, drawPlayer, drawTile, frameAt, playerRect, PLAYER_COLORS, RISE, TILE, type Icons,
+  drawGauge, drawLoot, drawPlace, drawPlayer, drawPulse, drawSaltling, drawTile, frameAt, playerRect, PLAYER_COLORS, RISE, TILE, type Icons,
 } from './sprites';
 
 export const VIEW_W = 1536;
@@ -52,12 +54,15 @@ export interface ViewState {
   me: number;
   /** Name tags over each character, by player slot (board 23). */
   names: string[];
+  /** Picking a work area (board 44): the cursor, the rectangle so far and what it holds. */
+  area?: { cursor: { x: number; y: number }; rect: Area | null; info: { dig: number; guarded: number; wet: number[] } | null } | null;
 }
 
 type Obj =
   | { k: 'b'; base: number; x: number; b: Building }
   | { k: 'd'; base: number; x: number; o: Decor }
-  | { k: 'p'; base: number; x: number; p: Player; px: number; py: number };
+  | { k: 'p'; base: number; x: number; p: Player; px: number; py: number }
+  | { k: 'w'; base: number; x: number; wk: Worker; px: number; py: number; flip: boolean };
 
 /** A salt chip flying off a hit: one of the four 8 × 8 chips in design/art/fx.svg. */
 interface Bit {
@@ -108,6 +113,11 @@ export class Renderer {
   private boatRun: { path: [number, number][]; start: number } | null = null;
   private bellAt = -9;
   private isle = new Image();
+  /** Workers' last two positions, for drawing between ticks, and which way each last walked. */
+  private wkPos = new Map<number, { px: number; py: number; x: number; y: number; t: number; flip: boolean }>();
+  /** Rake mod triggers playing their four frames (rake-pulse.svg), and coins over workers who just sold. */
+  private pulses: { row: number; x: number; y: number; life: number }[] = [];
+  private coins: { id: number; life: number }[] = [];
 
   constructor(canvas: HTMLCanvasElement, private icons: Icons) {
     canvas.width = VIEW_W;
@@ -120,6 +130,18 @@ export class Renderer {
   /** Letter 02 done: a paper boat runs the dug channel from pool to pool. */
   paperBoat(path: [number, number][], time: number) {
     this.boatRun = { path, start: time };
+  }
+
+  /** A rake mod fires at tile k: its pulse plays once (GDD 38). */
+  rakeFx(w: World, line: ModLine, k: number) {
+    this.pulses.push({ row: MOD_LINES.indexOf(line), x: (k % w.s.w) * TILE + 16, y: Math.floor(k / w.s.w) * TILE + 12, life: 0 });
+    if (this.pulses.length > 12) this.pulses.shift();
+  }
+
+  /** A coin rises over a worker who just sold its load (board 45). */
+  coin(_w: World, id: number) {
+    this.coins.push({ id, life: 0 });
+    if (this.coins.length > 20) this.coins.shift();
   }
 
   /** The bridge bell swings for a moment. */
@@ -155,8 +177,9 @@ export class Renderer {
       return;
     }
     const me = pos[Math.max(0, mine)];
-    const focusX = view.cursor ? (view.cursor.x + 0.5) * TILE : me.x * TILE;
-    const focusY = view.cursor ? (view.cursor.y + 0.5) * TILE : me.y * TILE;
+    const focus = view.cursor ?? view.area?.cursor;
+    const focusX = focus ? (focus.x + 0.5) * TILE : me.x * TILE;
+    const focusY = focus ? (focus.y + 0.5) * TILE : me.y * TILE;
     this.camX = Math.round(Math.max(0, Math.min(s.w * TILE - VIEW_W, focusX - VIEW_W / 2)));
     this.camY = Math.round(Math.max(-FOREST, Math.min(s.h * TILE - VIEW_H, focusY - VIEW_H / 2)));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -191,8 +214,7 @@ export class Renderer {
     for (const b of s.buildings) {
       if (b.kind === 'dock') {
         drawDock(ctx, b.x * TILE, b.y * TILE, b.w, b.h);
-        // The place name gives way to the E prompt when the player is at the dock.
-        if (view.interact?.b.id !== b.id) tag(ctx, (b.x + b.w / 2) * TILE, b.y * TILE - 16, '하역 부두', this.icons.box);
+        this.drawSaleZone(time);
       } else if (view.building) drawBuilding(ctx, b, b.x * TILE, b.y * TILE, this.icons, time, true);
     }
 
@@ -200,6 +222,8 @@ export class Renderer {
     this.drawFlows(w, alpha, time);
     this.drawDrops(w, time);
     this.drawLetters(w, time);
+    if (view.area) this.drawAreaPick(w, view.area, time);
+    else if (s.market.area && s.market.workers.some((o) => o.role === 'dig' || o.role === 'mixed')) this.drawArea(s.market.area, 0.55);
 
     // 4. Standing objects, sorted by the row their feet stand on (principle 2).
     const objs: Obj[] = [];
@@ -208,6 +232,13 @@ export class Renderer {
     s.players.forEach((p, i) => {
       if (p.at === 'main') objs.push({ k: 'p', base: pos[i].y * TILE, x: pos[i].x, p, px: pos[i].x * TILE, py: pos[i].y * TILE });
     });
+    for (const wk of s.market.workers) {
+      const q = this.workerAt(wk, s.time, alpha);
+      // A few pixels apart by id, so a crowd heading for the same tile reads as a crowd, not one sprite.
+      const dx = ((wk.id * 7) % 5 - 2) * 4;
+      const dy = ((wk.id * 3) % 3 - 1) * 3;
+      objs.push({ k: 'w', base: q.y * TILE + dy, x: q.x, wk, px: q.x * TILE + dx, py: q.y * TILE + dy, flip: q.flip });
+    }
     objs.sort((a, b) => a.base - b.base || a.x - b.x);
 
     const meObj = objs.find((o) => o.k === 'p' && o.p.id === view.me) as Extract<Obj, { k: 'p' }> | undefined;
@@ -217,7 +248,7 @@ export class Renderer {
     for (const o of objs) {
       if (o === meObj) passedMe = true;
       let fade = false;
-      if (passedMe && meRect && o !== meObj && o.k !== 'p') {
+      if (passedMe && meRect && o !== meObj && o.k !== 'p' && o.k !== 'w') {
         const r = o.k === 'b' ? [o.b.x * TILE, o.b.y * TILE - RISE[o.b.kind], o.b.w * TILE, o.b.h * TILE + RISE[o.b.kind]] : decorRect(o.o, o.o.x * TILE, o.o.y * TILE);
         // Something in front hides the character: make it see-through (GDD 24).
         if (intersects(r, meRect)) fade = behind = true;
@@ -225,6 +256,7 @@ export class Renderer {
       ctx.globalAlpha = fade ? 0.45 : 1;
       if (o.k === 'b') drawBuilding(ctx, o.b, o.b.x * TILE, o.b.y * TILE, this.icons, time, false);
       else if (o.k === 'd') drawDecor(ctx, o.o, o.o.x * TILE, o.o.y * TILE, time);
+      else if (o.k === 'w') this.drawWorker(w, o, time);
       else this.drawPlayerObj(w, o, time, o.p.id === view.me);
       ctx.globalAlpha = 1;
     }
@@ -250,10 +282,15 @@ export class Renderer {
     if (view.cursor) this.drawBuildPreview(w, view.cursor, x0, x1, y0, y1);
     else if (view.play) {
       this.drawTarget(w, partial, view.me);
+      this.drawMods(w, view.me, pos[Math.max(0, mine)], time);
       this.drawTracked(w, view.me, time);
+      this.drawWorkerTag(w, pos[Math.max(0, mine)], alpha);
+      const p = s.players[Math.max(0, mine)];
       if (view.post) this.drawPostPrompt(view.post);
+      else if (p && p.at === 'main' && !inSaleZone(p) && this.saleHint(w, p, pos[Math.max(0, mine)])) { /* the sale hint stands in for the prompt */ }
       else if (view.interact) this.drawPrompt(view.interact);
     }
+    this.drawPulses(time);
     if (view.mark && view.mark.until > time) this.drawMark(w, view.mark.id, time);
     this.drawBits(time);
   }
@@ -374,6 +411,7 @@ export class Renderer {
       if (on.has(k)) continue;
       const x = (k % s.w) * TILE;
       const y = Math.floor(k / s.w) * TILE;
+      if (drawGauge(ctx, x, y - 20, s.hard[k], s.dmg[k] / s.hard[k], true)) continue;
       ctx.fillStyle = '#482418';
       ctx.fillRect(x + 6, y - 5, TILE - 12, 4);
       ctx.fillStyle = '#FFB647';
@@ -393,6 +431,7 @@ export class Renderer {
         ctx.stroke();
       }
       const done = s.dmg[t.k] / s.hard[t.k];
+      if ((done > 0 || p.scraping) && drawGauge(ctx, x, y - 22, s.hard[t.k], done, false)) continue;
       if (done > 0 || p.scraping) {
         ctx.fillStyle = '#482418';
         ctx.fillRect(x + 2, y - 8, TILE - 4, 6);
@@ -414,7 +453,7 @@ export class Renderer {
       const cx = d.x * TILE + 16;
       const cy = d.y * TILE + 18;
       const n = Math.min(3, d.n);
-      for (let i = 0; i < n; i++) drawItem(ctx, 'salt', cx + (i - (n - 1) / 2) * 7, cy + (i % 2) * 3, time + i * 0.3);
+      if (!drawLoot(ctx, cx, cy, time + (d.x + d.y) * 0.13)) for (let i = 0; i < n; i++) drawItem(ctx, 'salt', cx + (i - (n - 1) / 2) * 7, cy + (i % 2) * 3, time + i * 0.3);
       if (d.n > 3) {
         ctx.font = 'bold 11px Galmuri11, monospace';
         ctx.textAlign = 'center';
@@ -428,10 +467,15 @@ export class Renderer {
 
   private drawPrompt(t: NonNullable<InteractTarget>) {
     const b = t.b;
-    const text = t.kind === 'dock' ? '하역·강화' : t.kind === 'take' ? `${ITEM_NAME[t.item]} ${t.count}개 받기` : `${ITEM_NAME[t.item]} ${t.count}개 넣기`;
+    const text = t.kind === 'dock' ? '상점 열기' : t.kind === 'take' ? `${ITEM_NAME[t.item]} ${t.count}개 받기` : `${ITEM_NAME[t.item]} ${t.count}개 넣기`;
     const cx = (b.x + b.w / 2) * TILE;
     const top = b.y * TILE - (RISE[b.kind] ?? 0) - 14;
-    label(this.ctx, cx, top, 'E', text);
+    label(this.ctx, cx, top, 'E', text, this.span());
+  }
+
+  /** The visible stretch of the map, less a margin, for labels that would run off its edge. */
+  private span(): [number, number] {
+    return [this.camX + 12, this.camX + VIEW_W - 12];
   }
 
   private drawBuildPreview(w: World, c: BuildCursor, x0: number, x1: number, y0: number, y1: number) {
@@ -559,6 +603,247 @@ export class Renderer {
       }
     }
     drawPin(ctx, (m.x + m.w / 2) * TILE, m.y * TILE - (p.at === 'tide' ? 34 : 20), time);
+  }
+
+  /**
+   * The dock's 2 × 3 sale zone (GDD 37, board 38): a gold dashed edge and a row of coins on the planks,
+   * with its name on a tag above.
+   */
+  private drawSaleZone(time: number) {
+    const { ctx } = this;
+    const x = DOCK.x * TILE;
+    const y = DOCK.y * TILE;
+    const w = DOCK.w * TILE;
+    const h = DOCK.h * TILE;
+    ctx.fillStyle = 'rgba(255,214,90,0.13)';
+    ctx.fillRect(x, y, w, h);
+    ctx.setLineDash([6, 4]);
+    ctx.lineDashOffset = -Math.floor(time * 8) % 10;
+    ctx.strokeStyle = '#ffd35a';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    const coin = this.icons.coin;
+    for (let i = 0; i < DOCK.w; i++) {
+      if (coin?.complete) ctx.drawImage(coin, x + i * TILE + 6, y + 6, 20, 20);
+    }
+    // Under the planks, so the E prompt and the walk-in hint above the dock never cover it.
+    tag(ctx, x + w / 2, y + h + 30, `판매 구역 ${DOCK.w} × ${DOCK.h}`, this.icons.coin, this.span());
+  }
+
+  /** Close to the zone with something to sell: what walking in would pay (GDD 37). Returns whether it drew. */
+  private saleHint(w: World, p: Player, at: { x: number; y: number }): boolean {
+    const d = Math.hypot(Math.max(DOCK.x - at.x, 0, at.x - DOCK.x - DOCK.w), Math.max(DOCK.y - at.y, 0, at.y - DOCK.y - DOCK.h));
+    if (d > 4) return false;
+    const q = dockQuote(w.s, p);
+    if (!q.amount && !q.give) return false;
+    const text = q.amount ? `안으로 들어가면 자동 판매 · 예상 +${q.amount.toLocaleString('ko-KR')}원` : `안으로 들어가면 벽돌 ${q.give}장 납품`;
+    tip(this.ctx, (DOCK.x + DOCK.w / 2) * TILE + 60, DOCK.y * TILE - 34, text, false, this.span());
+    return true;
+  }
+
+  /** Where a worker is drawn: between its last two simulated positions, facing the way it last walked. */
+  private workerAt(wk: Worker, t: number, alpha: number) {
+    let q = this.wkPos.get(wk.id);
+    if (!q) {
+      q = { px: wk.x, py: wk.y, x: wk.x, y: wk.y, t, flip: false };
+      this.wkPos.set(wk.id, q);
+    }
+    if (q.t !== t) {
+      q.px = q.x;
+      q.py = q.y;
+      if (Math.abs(wk.x - q.x) > 0.01) q.flip = wk.x < q.x;
+      q.x = wk.x;
+      q.y = wk.y;
+      q.t = t;
+    }
+    return { x: q.px + (q.x - q.px) * alpha, y: q.py + (q.y - q.py) * alpha, flip: q.flip };
+  }
+
+  /** Board 45: carrying, raking, resting or holding up a coin, by what the worker is doing. */
+  private drawWorker(w: World, o: Extract<Obj, { k: 'w' }>, time: number) {
+    const { s } = w;
+    const wk = o.wk;
+    const sold = s.time - wk.soldAt < 0.8;
+    const digging = wk.task === 'dig' && !wk.path.length;
+    const moving = wk.path.length > 0;
+    const row = sold ? 5 : wk.role === 'idle' ? 4 : digging ? 2 : wk.load > 0 ? 1 : moving ? (wk.role === 'mixed' ? 3 : 1) : 0;
+    const frame = moving || digging || sold ? frameAt(time + wk.id * 0.17, 8, 4) : frameAt(time + wk.id * 0.31, 2, 4);
+    drawSaltling(this.ctx, o.px, o.py + 6, row, frame, o.flip);
+  }
+
+  /** The nearest worker within three tiles tells its role and load (board 45). */
+  private drawWorkerTag(w: World, me: { x: number; y: number }, alpha: number) {
+    const { s } = w;
+    let best: Worker | null = null;
+    let bd = 3;
+    for (const wk of s.market.workers) {
+      const d = Math.hypot(wk.x - me.x, wk.y - me.y);
+      if (d < bd) {
+        bd = d;
+        best = wk;
+      }
+    }
+    if (!best) return;
+    const q = this.workerAt(best, s.time, alpha);
+    const text = best.role === 'idle' ? '대기' : best.task === 'dig' ? `${ROLE_INFO[best.role].name} · 경도 ${s.hard[best.goal] ?? 1}` : `${ROLE_INFO[best.role].name} · ${best.load} / ${WORKER_LOAD}`;
+    tag(this.ctx, q.x * TILE, q.y * TILE - 46, text);
+  }
+
+  /** The chosen work area during play: a faint dashed outline (GDD 37). */
+  private drawArea(a: Area, alpha: number) {
+    const { ctx } = this;
+    ctx.globalAlpha = alpha;
+    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = '#2f8a5c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(a.x * TILE + 1, a.y * TILE + 1, a.w * TILE - 2, a.h * TILE - 2);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * Board 44: the rectangle in green over the salt the workers will take, × on tiles they skip,
+   * waves where the sea will come in, and the cursor in orange.
+   */
+  private drawAreaPick(w: World, v: NonNullable<ViewState['area']>, time: number) {
+    const { ctx } = this;
+    const { s } = w;
+    const a = v.rect;
+    if (a) {
+      const wet = new Set(v.info?.wet ?? []);
+      for (let y = a.y; y < a.y + a.h; y++) {
+        for (let x = a.x; x < a.x + a.w; x++) {
+          const k = idx(s, x, y);
+          const px = x * TILE;
+          const py = y * TILE;
+          ctx.fillStyle = 'rgba(40,150,100,0.32)';
+          ctx.fillRect(px, py, TILE, TILE);
+          ctx.strokeStyle = 'rgba(30,90,60,0.35)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
+          if (s.tile[k] === 2 && protectedTile(s, x, y)) {
+            ctx.fillStyle = '#482418';
+            ctx.beginPath();
+            ctx.arc(px + 16, py + 16, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#f0e0c0';
+            ctx.beginPath();
+            ctx.arc(px + 16, py + 16, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#a64018';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(px + 11, py + 11);
+            ctx.lineTo(px + 21, py + 21);
+            ctx.moveTo(px + 21, py + 11);
+            ctx.lineTo(px + 11, py + 21);
+            ctx.stroke();
+          } else if (wet.has(k)) {
+            // Chevrons where the canal will run once dug.
+            const o = Math.floor(time * 6) % 3;
+            ctx.strokeStyle = '#1f9fb0';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (const dx of [8, 15]) {
+              ctx.moveTo(px + dx + o, py + 10);
+              ctx.lineTo(px + dx + 5 + o, py + 16);
+              ctx.lineTo(px + dx + o, py + 22);
+            }
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = '#1e6b47';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(a.x * TILE + 1.5, a.y * TILE + 1.5, a.w * TILE - 3, a.h * TILE - 3);
+      ctx.setLineDash([]);
+    }
+    const c = v.cursor;
+    ctx.fillStyle = 'rgba(255,214,120,0.35)';
+    ctx.fillRect(c.x * TILE, c.y * TILE, TILE, TILE);
+    ctx.strokeStyle = '#c0601c';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(c.x * TILE + 1.5, c.y * TILE + 1.5, TILE - 3, TILE - 3);
+  }
+
+  /**
+   * The worn rake line's marks by the character (GDD 38): 연타's stacks as a row of cogs, 물살 in blue,
+   * 파쇄's stored force as gold dots at the rake's end, and 메아리's rings on the tiles the next echo will reach.
+   */
+  private drawMods(w: World, me: number, at: { x: number; y: number }, time: number) {
+    const { ctx } = this;
+    const { s } = w;
+    const p = s.players.find((o) => o.id === me);
+    if (!p || !p.mod || p.at !== 'main') return;
+    const r = p.rake;
+    const cx = Math.round(at.x * TILE);
+    const top = Math.round(at.y * TILE) - 58;
+    if (p.mod === 'rush' && (r.stacks > 0 || r.surge > 0)) {
+      const max = wornTier(s, p, 'rush') >= 2 ? 10 : 5;
+      const x0 = cx - max * 4;
+      ctx.fillStyle = '#482418';
+      ctx.fillRect(x0 - 2, top - 2, max * 8 + 2, 10);
+      for (let i = 0; i < max; i++) {
+        const on = r.surge > 0 || i < r.stacks;
+        ctx.fillStyle = r.surge > 0 ? (frameAt(time + i * 0.05, 10, 2) ? '#7fe3f0' : '#2bb6c8') : on ? '#ffb647' : '#7d4526';
+        ctx.fillRect(x0 + i * 8, top, 6, 6);
+      }
+    }
+    if (p.mod === 'crush' && (r.carry > 0 || r.power)) {
+      const fx = cx + [0, 18, 0, -18][p.face];
+      const fy = top + 30 + [-10, 8, 22, 8][p.face];
+      const dots = Math.min(2, Math.ceil(r.carry - 1e-6)) + (r.power ? 1 : 0);
+      for (let i = 0; i < dots; i++) {
+        ctx.fillStyle = '#482418';
+        ctx.fillRect(fx - 7 + i * 8, fy - 1, 7, 7);
+        ctx.fillStyle = frameAt(time, 4, 2) ? '#ffe37a' : '#ffc23a';
+        ctx.fillRect(fx - 6 + i * 8, fy, 5, 5);
+      }
+    }
+    if (p.mod === 'echo' && !p.narrow) {
+      const tier = wornTier(s, p, 'echo');
+      const every = tier >= 3 ? 2 : 4;
+      if (r.count.echo % every !== every - 1) return;
+      const targets = scrapeTargets(w, p);
+      const c = targets[0];
+      if (!c) return;
+      const hit = new Set(targets.map((t) => t.k));
+      const near: { k: number; x: number; y: number; left: number }[] = [];
+      for (let y = c.y - 2; y <= c.y + 2; y++) {
+        for (let x = c.x - 2; x <= c.x + 2; x++) {
+          if (x < 0 || y < 0 || x >= s.w || y >= s.h || Math.hypot(x - c.x, y - c.y) > 2) continue;
+          const k = idx(s, x, y);
+          if (hit.has(k) || s.tile[k] !== 2 || s.dmg[k] <= 0 || protectedTile(s, x, y)) continue;
+          near.push({ k, x, y, left: s.hard[k] - s.dmg[k] });
+        }
+      }
+      near.sort((a, b) => a.left - b.left || a.y - b.y || a.x - b.x);
+      ctx.strokeStyle = '#c79bff';
+      ctx.lineWidth = 2;
+      for (const t of near.slice(0, tier >= 2 ? 3 : 1)) {
+        ctx.beginPath();
+        ctx.ellipse(t.x * TILE + 16, t.y * TILE + 20, 11 + frameAt(time, 6, 2), 5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  private drawPulses(time: number) {
+    const dt = Math.min(0.05, Math.max(0, time - this.lastTime));
+    this.pulses = this.pulses.filter((p) => (p.life += dt) < 0.36);
+    for (const p of this.pulses) drawPulse(this.ctx, p.row, Math.floor(p.life / 0.09), p.x, p.y);
+    this.coins = this.coins.filter((c) => (c.life += dt) < 0.8);
+    for (const c of this.coins) {
+      const q = this.wkPos.get(c.id);
+      const coin = this.icons.coin;
+      if (!q || !coin?.complete) continue;
+      this.ctx.globalAlpha = Math.min(1, (0.8 - c.life) / 0.3);
+      this.ctx.drawImage(coin, q.x * TILE - 10, q.y * TILE - 58 - c.life * 20, 20, 20);
+      this.ctx.globalAlpha = 1;
+    }
   }
 
   private drawPostPrompt(t: PostTarget) {
@@ -752,12 +1037,12 @@ function chip(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: s
 }
 
 /** A small paper tag with optional icon, for place names such as the dock (board 02). */
-export function tag(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: string, icon?: HTMLImageElement) {
+export function tag(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: string, icon?: HTMLImageElement, span?: [number, number]) {
   ctx.font = '13px Galmuri11, sans-serif';
   const pad = icon ? 30 : 10;
   const w = Math.ceil(ctx.measureText(text).width) + pad + 10;
   const h = 24;
-  const x = Math.round(cx - w / 2);
+  const x = Math.round(span ? Math.max(span[0], Math.min(span[1] - w, cx - w / 2)) : cx - w / 2);
   const y = Math.round(bottom - h);
   ctx.fillStyle = '#482418';
   ctx.fillRect(x, y, w, h);
@@ -803,12 +1088,12 @@ function nameTag(ctx: CanvasRenderingContext2D, cx: number, bottom: number, num:
 }
 
 /** The placement tooltip over the build footprint: dark paper with a pointer, red text when it cannot stand there. */
-function tip(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: string, bad: boolean) {
+function tip(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: string, bad: boolean, span?: [number, number]) {
   if (!text) return;
   ctx.font = '14px Galmuri11, sans-serif';
   const w = Math.ceil(ctx.measureText(text).width) + 28;
   const h = 30;
-  const x = Math.round(cx - w / 2);
+  const x = Math.round(span ? Math.max(span[0], Math.min(span[1] - w, cx - w / 2)) : cx - w / 2);
   const y = Math.round(bottom - h - 6);
   ctx.fillStyle = '#482418';
   ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
@@ -818,10 +1103,11 @@ function tip(ctx: CanvasRenderingContext2D, cx: number, bottom: number, text: st
   ctx.lineWidth = 2;
   ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
   ctx.fillStyle = '#482418';
+  const px = Math.max(x + 12, Math.min(x + w - 12, cx));
   ctx.beginPath();
-  ctx.moveTo(cx - 7, y + h + 2);
-  ctx.lineTo(cx + 7, y + h + 2);
-  ctx.lineTo(cx, y + h + 9);
+  ctx.moveTo(px - 7, y + h + 2);
+  ctx.lineTo(px + 7, y + h + 2);
+  ctx.lineTo(px, y + h + 9);
   ctx.closePath();
   ctx.fill();
   ctx.fillStyle = '#FFE4A6';

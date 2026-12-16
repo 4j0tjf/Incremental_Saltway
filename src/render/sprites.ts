@@ -24,6 +24,7 @@ export const ART_NAMES = [
   'world/buoy', 'flow', 'cargo', 'status', 'blocked', 'place', 'fx',
   'house-red', 'house-blue', 'house-small-red', 'house-small-blue', 'tree', 'crate', 'village', 'boat',
   'post-box', 'post-gull', 'post-mail', 'pin',
+  'saltling', 'rake-pulse', 'gauge', 'salt-loot',
 ];
 
 export function loadArt(base: string) {
@@ -449,4 +450,46 @@ export function drawPlayer(ctx: Ctx, px: number, py: number, face: Dir, onWater:
     rect(ctx, px - 8, py - 40, 16, 14, '#f2c79b');
     rect(ctx, px - 9, py - 46, 18, 8, hat);
   }
+}
+
+/** A salt doll (design/art/saltling.svg, 48 × 48, rows: stand, carry, rake, mixed, rest, sell), feet at (cx, footY). */
+export function drawSaltling(ctx: Ctx, cx: number, footY: number, row: number, frame: number, flip: boolean): boolean {
+  const sheet = art.saltling;
+  if (!sheet) {
+    rect(ctx, cx - 8, footY - 22, 16, 20, '#fdf2ec');
+    rect(ctx, cx - 5, footY - 16, 3, 3, '#3a2b3a');
+    rect(ctx, cx + 2, footY - 16, 3, 3, '#3a2b3a');
+    return false;
+  }
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(footY - 46));
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(sheet, (frame % 4) * 48, row * 48, 48, 48, -24, 0, 48, 48);
+  ctx.restore();
+  return true;
+}
+
+/** One frame of a rake mod's trigger (design/art/rake-pulse.svg, 64 × 64, rows: rush, crush, prism, echo), centred. */
+export function drawPulse(ctx: Ctx, row: number, frame: number, cx: number, cy: number): boolean {
+  return cell(ctx, 'rake-pulse', row * 4 + Math.min(3, frame), 4, 64, 64, cx - 32, cy - 32);
+}
+
+/**
+ * A tile's hardness gauge (design/art/gauge.svg): the empty frame, then the full column over the share done.
+ * Large on the tiles the rake reaches, small on others left part-way. (x, y) is the cell's top-left.
+ */
+export function drawGauge(ctx: Ctx, x: number, y: number, hardness: number, progress: number, small: boolean): boolean {
+  const sheet = art.gauge;
+  if (!sheet) return false;
+  const row = (small ? 3 : 0) + Math.max(1, Math.min(3, hardness)) - 1;
+  const inset = small ? 6 : 4;
+  const pixels = Math.floor((small ? 18 : 24) * Math.min(1, Math.max(0, progress)));
+  ctx.drawImage(sheet, 0, row * 32, 32, 32, Math.round(x), Math.round(y), 32, 32);
+  if (pixels) ctx.drawImage(sheet, 32 + inset, row * 32, pixels, 32, Math.round(x) + inset, Math.round(y), pixels, 32);
+  return true;
+}
+
+/** Salt lying on the ground (design/art/salt-loot.svg top row, four frames of 160 ms), centred. */
+export function drawLoot(ctx: Ctx, cx: number, cy: number, time: number): boolean {
+  return cell(ctx, 'salt-loot', frameAt(time, 1 / 0.16, 4), 4, 32, 32, cx - 16, cy - 16);
 }

@@ -44,16 +44,16 @@ function factoryWorld() {
 }
 
 describe('economy formulas (GDD 28)', () => {
-  it('prices upgrades as ceil(B × 1.65^L)', () => {
-    expect([0, 1, 2, 3, 4].map((l) => upgradeCost('speed', l))).toEqual([20, 33, 55, 90, 149]);
-    expect([upgradeCost('range', 0), upgradeCost('range', 1)]).toEqual([40, 66]);
-    expect((['belt', 'blade', 'boots', 'magnet', 'pole', 'sort'] as UpgradeKey[]).map((k) => upgradeCost(k, 0))).toEqual([60, 80, 100, 120, 140, 200]);
+  it('prices the base eight as ceil(B × 1.4^L) (GDD 28, 37)', () => {
+    expect([0, 1, 2, 3, 4].map((l) => upgradeCost('speed', l))).toEqual([10, 14, 20, 28, 39]);
+    expect([upgradeCost('range', 0), upgradeCost('range', 1)]).toEqual([20, 28]);
+    expect((['belt', 'blade', 'boots', 'magnet', 'pole', 'sort'] as UpgradeKey[]).map((k) => upgradeCost(k, 0))).toEqual([30, 40, 50, 60, 70, 100]);
   });
   it('shows the number each upgrade changes (GDD 11 table)', () => {
     const u = createWorld().s.upgrades;
     expect([0, 1, 5].map((l) => upgradeStat('speed', u, l))).toEqual(['0.60초', '0.50초', '0.30초']);
     expect([0, 1, 2].map((l) => upgradeStat('range', u, l))).toEqual(['1칸', '3칸', '5칸']);
-    expect([0, 1, 6].map((l) => upgradeStat('belt', u, l))).toEqual(['20칸', '25칸', '50칸']);
+    expect([0, 1, 6].map((l) => upgradeStat('belt', u, l))).toEqual(['40칸', '45칸', '70칸']);
     expect([0, 1, 4].map((l) => upgradeStat('magnet', u, l))).toEqual(['1.5칸', '2칸', '3.5칸']);
     expect([0, 3].map((l) => upgradeStat('pole', u, l))).toEqual(['1칸', '4칸']);
     expect([0, 5].map((l) => upgradeStat('boots', u, l))).toEqual(['초당 4칸', '초당 6칸']);
@@ -223,7 +223,7 @@ describe('scraping and canals', () => {
 
   it('stops scraping when the bag is full', () => {
     const w = createWorld();
-    w.s.players[0].inv.salt = 20;
+    w.s.players[0].inv.salt = 40;
     run(w, 10, [hold(1, 0, true)]);
     expect(tileAt(w, 3, 19)).toBe(T.Salt);
     expect(w.events.some((e) => e.type === 'full')).toBe(true);
@@ -231,21 +231,29 @@ describe('scraping and canals', () => {
 });
 
 describe('dock and upgrades', () => {
-  it('sells 10 salt for 20 won and buys the first speed level (GDD 8)', () => {
+  it('sells 10 salt for 20 won on walking in, then buys speed and the periodic sale (GDD 8, 37)', () => {
     const w = createWorld();
     const p = w.s.players[0];
-    expect(goalStep(w, p)).toMatchObject({ stage: 'collect', key: 'speed', have: 0, need: 10 });
+    expect(goalStep(w, p)).toMatchObject({ stage: 'collect', key: 'speed', have: 0, need: 5 });
     p.inv.salt = 10;
     expect(goalStep(w, p)).toMatchObject({ stage: 'sell', have: 20 });
-    step(w, [{ t: 'sell', pid: 1 }]);
+    // E at the dock only opens the shop: nothing is sold.
+    step(w, [{ t: 'interact', pid: 1 }]);
+    expect(w.s.money).toBe(0);
+    // Stepping in from outside sells.
+    p.inDock = false;
+    step(w);
     expect(w.s.money).toBe(20);
     expect(p.inv.salt).toBe(0);
-    expect(goalStep(w, p)).toMatchObject({ stage: 'buy', key: 'speed', cost: 20 });
+    expect(w.s.market.opened).toBe(true);
+    expect(goalStep(w, p)).toMatchObject({ stage: 'buy', key: 'speed', cost: 10 });
     step(w, [buy('speed')]);
     expect(w.s.upgrades.speed).toBe(1);
-    expect(w.s.money).toBe(0);
     expect(w.s.goal).toBe(1);
-    expect(goalStep(w, p)).toMatchObject({ stage: 'collect', key: 'range', need: 20 });
+    expect(goalStep(w, p)).toMatchObject({ stage: 'buy', key: 'sale', name: '정기 판매 1단계', cost: 10 });
+    step(w, [{ t: 'saleBuy', pid: 1 }]);
+    expect(w.s.money).toBe(0);
+    expect(w.s.goal).toBe(2);
   });
 
   it('counts kinds, not levels, for the first two goals', () => {
@@ -266,7 +274,7 @@ describe('dock and upgrades', () => {
     expect(w.s.money).toBe(1000);
     step(w, [buy('blade'), buy('sort')]);
     expect(w.s.upgrades).toMatchObject({ blade: 1, sort: 1 });
-    expect(w.s.money).toBe(720);
+    expect(w.s.money).toBe(860);
   });
 });
 

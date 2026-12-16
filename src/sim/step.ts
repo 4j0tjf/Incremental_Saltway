@@ -4,6 +4,10 @@ import {
   type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { START } from './map';
+import {
+  buyMod, buySale, clearSecond, earn, equipMod, hire, inSaleZone, prismBonus, protectedTile, rakeClock, rushHit, salesTick, setArea, shiftRole,
+  workersTick, wornTier, type Area, type ModLine, type Role,
+} from './market';
 import { equip, isleWalkable, postInteract, postTick, sail, speedOf, track, type GearKey } from './post';
 import { DX, DY, T, type Building, type Dir, type Player, type Segment, type World } from './types';
 import {
@@ -14,7 +18,6 @@ import {
 export type Command =
   | { t: 'input'; pid: number; mx: number; my: number; scrape: boolean }
   | { t: 'interact'; pid: number }
-  | { t: 'sell'; pid: number }
   | { t: 'build'; pid: number; kind: BuildKind; x: number; y: number; dir: Dir }
   | { t: 'demolish'; pid: number; x: number; y: number }
   | { t: 'buy'; pid: number; key: UpgradeKey }
@@ -23,7 +26,16 @@ export type Command =
   | { t: 'track'; pid: number; id: number }
   | { t: 'post'; pid: number }
   | { t: 'sail'; pid: number; to: 'main' | 'tide' }
-  | { t: 'equip'; pid: number; key: GearKey };
+  | { t: 'equip'; pid: number; key: GearKey }
+  /** Field shop (GDD 37, 38): periodic sale, workers, rake mods. */
+  | { t: 'saleBuy'; pid: number }
+  | { t: 'saleToggle'; pid: number }
+  | { t: 'saleKeep'; pid: number; n: number }
+  | { t: 'hire'; pid: number; count: number }
+  | { t: 'role'; pid: number; role: Role; delta: 1 | -1 }
+  | { t: 'area'; pid: number; area: Area }
+  | { t: 'modBuy'; pid: number; line: ModLine }
+  | { t: 'modEquip'; pid: number; line: ModLine };
 
 const FOOT_W = 0.3; // half width of the feet box
 const FOOT_H = 0.2; // half height of the feet box
@@ -116,10 +128,10 @@ export function scrapeTargets(w: World, p: Player): ScrapeTarget[] {
   return out;
 }
 
-/** Seconds of scraping one tile still needs at the current speed (GDD 9). */
-export function timeLeft(w: World, k: number): number {
+/** Seconds of scraping one tile still needs at this player's current speed (GDD 9). */
+export function timeLeft(w: World, k: number, p?: Player): number {
   const { s } = w;
-  return Math.max(0, s.hard[k] - s.dmg[k]) * hitTime(s);
+  return Math.max(0, s.hard[k] - s.dmg[k]) * hitTime(s, p);
 }
 
 function apply(w: World, c: Command) {
@@ -144,30 +156,6 @@ function apply(w: World, c: Command) {
         t.b.inp[t.item] += t.count;
         p.inv[t.item] -= t.count;
         w.events.push({ type: 'deposit', item: t.item, count: t.count });
-      }
-      break;
-    }
-    case 'sell': {
-      const t = findInteract(w, p);
-      if (!t || t.kind !== 'dock') break;
-      const give = Math.min(p.inv.brick, GOAL_BRICKS - s.stats.delivered);
-      if (give > 0) {
-        s.stats.delivered += give;
-        p.inv.brick -= give;
-        w.events.push({ type: 'deliver', count: give });
-      }
-      let amount = 0;
-      const sold = { salt: 0, brick: 0 };
-      for (const item of ['salt', 'brick'] as Item[]) {
-        sold[item] = p.inv[item] + s.recovery[item];
-        amount += sold[item] * PRICE[item];
-        p.inv[item] = 0;
-        s.recovery[item] = 0;
-      }
-      if (amount > 0) {
-        s.money += amount;
-        s.stats.earned += amount;
-        w.events.push({ type: 'sale', amount, auto: false, ...sold });
       }
       break;
     }
@@ -212,11 +200,9 @@ function apply(w: World, c: Command) {
         w.events.push({ type: 'error', text: `자금이 ${cost - s.money}원 모자라요.` });
         break;
       }
-      const first = Object.values(s.upgrades).every((l) => l === 0);
       s.money -= cost;
       s.upgrades[c.key] = level + 1;
       w.events.push({ type: 'bought', key: c.key, level: level + 1 });
-      if (first) w.events.push({ type: 'notebook' }); // the first upgrade opens the notebook (GDD 33)
       break;
     }
     case 'width': {
@@ -236,12 +222,42 @@ function apply(w: World, c: Command) {
       break;
     case 'sail':
       sail(w, p, c.to, START);
+      // Coming home onto the dock is not walking into it (GDD 37).
+      p.inDock = inSaleZone(p);
       break;
     case 'equip':
       equip(w, c.key, () => capacity(s));
       break;
+    case 'saleBuy':
+      buySale(w);
+      break;
+    case 'saleToggle':
+      if (!s.market.sale) break;
+      p.sell.on = !p.sell.on;
+      break;
+    case 'saleKeep':
+      p.sell.keep = Math.max(0, Math.min(999, Math.floor(c.n) || 0));
+      break;
+    case 'hire':
+      hire(w, c.count, p);
+      break;
+    case 'role':
+      shiftRole(w, c.role, c.delta);
+      break;
+    case 'area':
+      setArea(w, c.area);
+      break;
+    case 'modBuy':
+      buyMod(w, p, c.line);
+      break;
+    case 'modEquip':
+      equipMod(w, p, c.line);
+      break;
   }
 }
+
+/** Purchases of any kind open the notebook the first time (GDD 33): upgrades, the periodic sale, workers, rake mods. */
+const PURCHASES = new Set<Command['t']>(['buy', 'saleBuy', 'hire', 'modBuy']);
 
 function movePlayer(w: World, p: Player, dt: number) {
   let mx = p.moveX;
@@ -296,6 +312,7 @@ function flood(w: World, x: number, y: number): boolean {
 /**
  * F held: every target gains dt ÷ interval hits. Progress stays on each tile when F is let go,
  * the player turns away or someone else carries on (GDD 9). A tile breaks once, when it reaches its hardness.
+ * One interval of scraping is one direct hit however many tiles it touches; the rake mods count those (GDD 38).
  */
 function scrape(w: World, p: Player, dt: number) {
   const { s } = w;
@@ -310,46 +327,143 @@ function scrape(w: World, p: Player, dt: number) {
     return;
   }
   p.stuck = false;
-  const gain = dt / hitTime(s);
+  const r = p.rake;
+  const gain = dt / hitTime(s, p);
+  // Damage on top of the steady scrape this tick, per tile; `carried` is 쐐기's stored damage, never carried again.
+  const extra = new Map<number, number>();
+  const add = (k: number, n: number) => extra.set(k, (extra.get(k) ?? 0) + n);
+  const centre = targets[0];
+  const crush = wornTier(s, p, 'crush');
+  let carried = 0;
+  if (crush >= 1 && !s.market.marked.includes(centre.k)) {
+    // 돌기촉: the first touch of a centre tile, once per tile whoever scrapes it.
+    s.market.marked.push(centre.k);
+    add(centre.k, 1);
+    w.events.push({ type: 'rake', pid: p.id, line: 'crush', k: centre.k });
+  }
+  if (crush >= 3 && r.carry > 0) {
+    carried = r.carry;
+    add(centre.k, carried);
+    r.carry = 0;
+  }
+  r.swing += gain;
+  let echoes = 0;
+  while (r.swing >= 1 - 1e-9) {
+    r.swing -= 1;
+    if (rushHit(s, p)) w.events.push({ type: 'rake', pid: p.id, line: 'rush', k: centre.k });
+    if (crush >= 2) {
+      if (r.power) {
+        r.power = false;
+        for (const t of targets) add(t.k, 1);
+        w.events.push({ type: 'rake', pid: p.id, line: 'crush', k: centre.k });
+      }
+      r.count.crush++;
+      if (r.count.crush % 3 === 0) r.power = true;
+    }
+    const echo = wornTier(s, p, 'echo');
+    if (echo) {
+      r.count.echo++;
+      if (r.count.echo % (echo >= 3 ? 2 : 4) === 0 && !p.narrow) echoes++;
+    }
+  }
   const broken: ScrapeTarget[] = [];
   for (const t of targets) {
     const before = s.dmg[t.k];
-    const after = before + gain;
-    if (after >= s.hard[t.k] - 1e-9) broken.push(t);
-    else {
+    const bonus = extra.get(t.k) ?? 0;
+    const after = before + gain + bonus;
+    if (after >= s.hard[t.k] - 1e-9) {
+      if (t.centre && crush >= 3) {
+        // 쐐기: what this hit had left over, up to 2, waits for the next centre tile.
+        const own = gain + bonus - (t.centre ? carried : 0);
+        r.carry = Math.min(2, Math.max(0, Math.min(after - s.hard[t.k], own)));
+      }
+      broken.push(t);
+    } else {
       s.dmg[t.k] = after;
       if (Math.floor(after + 1e-9) > Math.floor(before + 1e-9)) w.events.push({ type: 'hit', k: t.k });
     }
   }
+  // Centre first, then nearest, ties by row and column: targets are already in that order (GDD 38).
   for (const t of broken) breakTile(w, p, t);
+  for (let i = 0; i < echoes; i++) echo(w, p, centre, targets);
 }
 
-/** One salt tile gives way: reward once, map count once, then let the sea in if it can reach (GDD 9, 13). */
-function breakTile(w: World, p: Player, t: ScrapeTarget) {
+/** The salt tile becomes ground: map counts, marks, then the sea if it can reach (GDD 9, 13). Anyone's break. */
+function clearTile(w: World, k: number, n: number, dropped: boolean, bonus = 0) {
   const { s } = w;
-  s.tile[t.k] = T.Flat;
-  s.dmg[t.k] = 0;
-  s.crack[t.k] = 0;
-  // 1 salt, +0.5 with the wide blade, +1 with sorting; fractions carry over (GDD 28).
-  const gain = yieldPerTile(s.upgrades) + p.yieldAcc;
-  const whole = Math.floor(gain + 1e-9);
-  p.yieldAcc = Math.max(0, gain - whole);
-  // Within the absorb radius of the player's tile the salt goes straight in; beyond it, it lands on the tile.
-  const dist = Math.hypot(t.x - Math.floor(p.x), t.y - Math.floor(p.y));
-  const dropped = dist > absorbRadius(s.upgrades) + 1e-9;
-  if (dropped) addDrop(s, t.x, t.y, whole);
+  const x = k % s.w;
+  const y = (k - x) / s.w;
+  s.tile[k] = T.Flat;
+  s.dmg[k] = 0;
+  s.crack[k] = 0;
+  const m = s.market.marked.indexOf(k);
+  if (m >= 0) s.market.marked.splice(m, 1);
+  s.stats.removed++;
+  s.stats.removedTimes.push(s.time);
+  w.events.push({ type: 'break', k, n, dropped, ...(bonus ? { bonus } : {}) });
+  if (flood(w, x, y)) {
+    w.events.push({ type: 'water', k });
+    rebuild(w); // segments may get longer
+  }
+}
+
+/** Salt from a tile this player broke: into the bag within the absorb radius, else onto the tile (GDD 9, 28). */
+function reward(w: World, p: Player, x: number, y: number, whole: number, anywhere = false): boolean {
+  const { s } = w;
+  const dist = Math.hypot(x - Math.floor(p.x), y - Math.floor(p.y));
+  const dropped = !anywhere && dist > absorbRadius(s.upgrades) + 1e-9;
+  if (dropped) addDrop(s, x, y, whole);
   else {
     const space = Math.max(0, capacity(s) - invTotal(p.inv));
     p.inv.salt += Math.min(whole, space);
     s.recovery.salt += Math.max(0, whole - space); // overflow goes to the recovery box (GDD 9)
   }
-  s.stats.removed++;
-  s.stats.removedTimes.push(s.time);
-  w.events.push({ type: 'break', k: t.k, n: whole, dropped });
-  if (flood(w, t.x, t.y)) {
-    w.events.push({ type: 'water', k: t.k });
-    rebuild(w); // segments may get longer
+  return dropped;
+}
+
+/** One salt tile gives way under the player's rake: reward once, map count once (GDD 9, 28, 38). */
+function breakTile(w: World, p: Player, t: ScrapeTarget) {
+  const { s } = w;
+  // 1 salt, +0.5 with the wide blade, +1 with sorting; 결정 adds to it; fractions carry over (GDD 28, 38).
+  const base = yieldPerTile(s.upgrades);
+  const bonus = prismBonus(s, p, base);
+  const gain = base + bonus + p.yieldAcc;
+  const whole = Math.floor(gain + 1e-9);
+  p.yieldAcc = Math.max(0, gain - whole);
+  if (bonus) w.events.push({ type: 'rake', pid: p.id, line: 'prism', k: t.k });
+  clearTile(w, t.k, whole, reward(w, p, t.x, t.y, whole), bonus);
+}
+
+/**
+ * 메아리: up to one (되울림: three) other salt tiles within 2 of the rake's centre that already have progress
+ * lose a point of hardness, nearest to done first. Not this swing's tiles, not protected ones (GDD 38).
+ * A tile it finishes gives 1 salt; 종소리 puts it in the bag from any distance.
+ */
+function echo(w: World, p: Player, centre: ScrapeTarget, targets: ScrapeTarget[]) {
+  const { s } = w;
+  const tier = wornTier(s, p, 'echo');
+  const hit = new Set(targets.map((t) => t.k));
+  const near: { k: number; x: number; y: number; left: number }[] = [];
+  for (let y = centre.y - 2; y <= centre.y + 2; y++) {
+    for (let x = centre.x - 2; x <= centre.x + 2; x++) {
+      if (!inBounds(s, x, y) || Math.hypot(x - centre.x, y - centre.y) > 2 + 1e-9) continue;
+      const k = idx(s, x, y);
+      if (hit.has(k) || s.tile[k] !== T.Salt || s.dmg[k] <= 1e-9 || protectedTile(s, x, y)) continue;
+      near.push({ k, x, y, left: s.hard[k] - s.dmg[k] });
+    }
   }
+  near.sort((a, b) => a.left - b.left || a.y - b.y || a.x - b.x);
+  for (const t of near.slice(0, tier >= 2 ? 3 : 1)) {
+    w.events.push({ type: 'echo', k: t.k });
+    s.dmg[t.k] += 1;
+    if (s.dmg[t.k] >= s.hard[t.k] - 1e-9) clearTile(w, t.k, 1, reward(w, p, t.x, t.y, 1, tier >= 3));
+    else w.events.push({ type: 'hit', k: t.k });
+  }
+}
+
+/** A worker finished a tile: the map changes, its salt goes in the worker's load (GDD 37). */
+function workerBreak(w: World, k: number) {
+  clearTile(w, k, 1, false);
 }
 
 function addDrop(s: World['s'], x: number, y: number, n: number) {
@@ -451,14 +565,14 @@ function produce(w: World, dt: number) {
             s.stats.delivered++;
             w.events.push({ type: 'deliver', count: 1 });
           } else {
-            s.money += PRICE[item];
-            s.stats.earned += PRICE[item];
+            earn(s, 'ship', PRICE[item]);
             s.stats.autoEarned += PRICE[item];
-            w.events.push({ type: 'sale', amount: PRICE[item], auto: true });
+            w.events.push({ type: 'sale', amount: PRICE[item], auto: true, source: 'ship', [item]: 1 });
           }
+          // Only the shipper counts here: periodic sales and workers are not 선적대 (GDD 37).
           if (!s.stats.firstAutoSale) {
             s.stats.firstAutoSale = true;
-            w.events.push({ type: 'firstAuto', text: hand ? '첫 자동 납품 · 벽돌 1장' : `첫 자동 매출 +${PRICE[item]}원` });
+            w.events.push({ type: 'firstAuto', text: hand ? '첫 선적대 납품 · 벽돌 1장' : `첫 선적대 매출 +${PRICE[item]}원` });
           }
         }
         break;
@@ -548,7 +662,13 @@ function updateStatus(w: World) {
   }
 }
 
-const kindsOwned = (w: World) => Object.values(w.s.upgrades).filter((l) => l > 0).length;
+/** Kinds bought: each upgrade, the periodic sale, workers and each rake line count once (GDD 8, 37). */
+export const kindsOwned = (w: World) => {
+  const { s } = w;
+  const m = s.market;
+  return Object.values(s.upgrades).filter((l) => l > 0).length + (m.sale > 0 ? 1 : 0) + (m.workers.length ? 1 : 0)
+    + Object.values(m.mods).filter((l) => l > 0).length;
+};
 
 const GOAL_CHECKS: ((w: World) => boolean)[] = [
   // The first two goals count upgrades of any kind (GDD 8).
@@ -572,7 +692,11 @@ function updateGoals(w: World) {
 
 /** Apply commands without advancing time: used while the solo game is paused in a menu (GDD 8). */
 export function applyCommands(w: World, commands: Command[]) {
-  for (const c of commands) apply(w, c);
+  for (const c of commands) {
+    const before = PURCHASES.has(c.t) ? kindsOwned(w) : -1;
+    apply(w, c);
+    if (before === 0 && kindsOwned(w) > 0) w.events.push({ type: 'notebook' }); // the first purchase opens the notebook (GDD 33)
+  }
   if (w.dirty) rebuild(w);
   updateGoals(w);
 }
@@ -586,12 +710,17 @@ export function step(w: World, commands: Command[] = []) {
   if (Math.round(s.time * 10) % 10 === 0) {
     const sec = bucketOf(s);
     for (const b of s.buildings) b.busyHist[sec] = b.recvHist[sec] = 0;
+    clearSecond(s);
   }
   for (const p of s.players) {
     movePlayer(w, p, dt);
+    rakeClock(s, p, dt);
     scrape(w, p, dt);
     absorb(w, p);
   }
+  // Direct pickups first, then the dock, the periodic sale and the workers (GDD 37 order).
+  salesTick(w, dt);
+  workersTick(w, dt, { walkable: (x, y) => walkable(w, x, y), breakTile: (k) => workerBreak(w, k) });
   postTick(w, dt);
   if (w.dirty) rebuild(w);
   updatePower(w);

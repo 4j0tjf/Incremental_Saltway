@@ -1,4 +1,4 @@
-// Game data taken from the GDD (docs/Saltway_GDD.html, sections 8, 9, 11, 14, 15, 28).
+// Game data taken from the GDD (docs/Saltway_GDD.html, sections 8, 9, 11, 14, 15, 28, 37, 38).
 // Numbers here are design hypotheses; tune them in one place.
 
 export const TICK = 0.1; // fixed simulation step in seconds (GDD 26)
@@ -11,7 +11,7 @@ export const PRICE: Record<Item, number> = { salt: 2, brick: 6 };
 // Player
 export const BASE_SPEED = 4; // tiles per second
 export const HIT_TIME = 0.6; // seconds per point of hardness with no speed upgrade
-export const BASE_CAPACITY = 20; // inventory slots
+export const BASE_CAPACITY = 40; // slots in 내 짐 (GDD 37)
 export const INTERACT_RANGE = 1.0; // tiles from feet to a building footprint
 
 // Logistics (GDD 13)
@@ -64,25 +64,25 @@ export interface UpgradeDef {
   per: string; // effect per level, for display
   needs?: UpgradeKey; // must own one level of this first
 }
-/** The eight dock upgrades at 흰부두 (GDD 11). Bought once with shared money, they apply to every player. */
+/** The eight basic upgrades at 흰부두 (GDD 11, prices from GDD 37). Bought once with shared money, they apply to every player. */
 export const UPGRADES: Record<UpgradeKey, UpgradeDef> = {
-  speed: { name: '채집 속도', max: 5, base: 20, per: '타격 빈도 +20%' },
-  range: { name: '채집 범위', max: 2, base: 40, per: '정면 좌우 각 1칸 추가' },
-  belt: { name: '허리띠', max: 6, base: 60, per: '적재량 +5칸' },
-  blade: { name: '넓은 날', max: 1, base: 80, per: '직접 수율 +50%' },
-  boots: { name: '장화', max: 5, base: 100, per: '이동 속도 +10%' },
-  magnet: { name: '흡착망', max: 4, base: 120, per: '자동 회수 반경 +0.5칸' },
-  pole: { name: '장대', max: 3, base: 140, per: '전방 도달 거리 +1칸' },
-  sort: { name: '소금 선별', max: 1, base: 200, per: '완파한 칸마다 +1개', needs: 'blade' },
+  speed: { name: '채집 속도', max: 5, base: 10, per: '타격 빈도 +20%' },
+  range: { name: '채집 범위', max: 2, base: 20, per: '정면 좌우 각 1칸 추가' },
+  belt: { name: '허리띠', max: 6, base: 30, per: '적재량 +5칸' },
+  blade: { name: '넓은 날', max: 1, base: 40, per: '직접 수율 +50%' },
+  boots: { name: '장화', max: 5, base: 50, per: '이동 속도 +10%' },
+  magnet: { name: '흡착망', max: 4, base: 60, per: '자동 회수 반경 +0.5칸' },
+  pole: { name: '장대', max: 3, base: 70, per: '전방 도달 거리 +1칸' },
+  sort: { name: '소금 선별', max: 1, base: 100, per: '완파한 칸마다 +1개', needs: 'blade' },
 };
 /** Shop order, which is also the recommended buying order (GDD 8). */
 export const UPGRADE_ORDER: UpgradeKey[] = ['speed', 'range', 'belt', 'blade', 'boots', 'magnet', 'pole', 'sort'];
 export type Upgrades = Record<UpgradeKey, number>;
 export const noUpgrades = (): Upgrades => ({ speed: 0, range: 0, belt: 0, blade: 0, boots: 0, magnet: 0, pole: 0, sort: 0 });
 
-/** Upgrade price for the next level: ceil(B × 1.65^L) (GDD 28). */
+/** Upgrade price for the next level: ceil(B × 1.4^L) for the basic eight (GDD 11, 28). */
 export function upgradeCost(key: UpgradeKey, level: number): number {
-  return Math.ceil(UPGRADES[key].base * 1.65 ** level);
+  return Math.ceil(UPGRADES[key].base * 1.4 ** level - 1e-9);
 }
 
 /** Why an upgrade cannot be bought yet, or null. */
@@ -94,10 +94,10 @@ export function upgradeLock(u: Upgrades, key: UpgradeKey): string | null {
 export const BASE_ABSORB = 1.5; // tiles (GDD 9)
 
 /**
- * Seconds per point of hardness: hits per second = (1 + 0.2 × speed + extra) ÷ 0.6 (GDD 28).
- * `extra` is gear on top of the upgrade, such as the 덧날's +0.1 (GDD 35).
+ * Seconds per point of hardness: hits per second = (1 + 0.2 × speed + extra) × surge ÷ 0.6 (GDD 28).
+ * `extra` is gear and rake stacks on top of the upgrade, such as the 덧날's +0.1 (GDD 35) or 연타's +0.05 a stack (GDD 38).
  */
-export const hitInterval = (u: Upgrades, extra = 0) => HIT_TIME / (1 + 0.2 * u.speed + extra);
+export const hitInterval = (u: Upgrades, extra = 0, surge = 1) => HIT_TIME / ((1 + 0.2 * u.speed + extra) * surge);
 /** Tiles hit side by side: 1 + 2 × range, or 1 in narrow mode (GDD 28). */
 export const scrapeWidth = (u: Upgrades, narrow = false) => (narrow ? 1 : 1 + 2 * u.range);
 /** How far ahead the rake looks for the nearest salt tile. */
@@ -143,6 +143,6 @@ export const GOALS = [
   '물레로 전력 만들기',
   '압축기 놓기',
   '부표로 취수기와 압축기 잇기',
-  '선적대로 첫 자동 매출 내기',
+  '선적대로 첫 매출 내기',
   '갈대만 수문 열기',
 ] as const;

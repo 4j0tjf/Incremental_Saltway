@@ -1,8 +1,9 @@
-import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, scrapeWidth, TICK, UPGRADE_ORDER, upgradeLock, UPGRADES, type BuildKind } from './sim/data';
+import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, scrapeWidth, TICK, UPGRADE_ORDER, UPGRADES, type BuildKind } from './sim/data';
+import { AREA_MAX, areaInfo, clampArea, MODS, SALE_TIERS, type Area } from './sim/market';
 import { deserialize, SAVE_KEY, serialize } from './sim/save';
 import { applyCommands, step, targetTile, type Command } from './sim/step';
 import { T, type Building, type Dir, type Player, type World } from './sim/types';
-import { canPlace, createWorld, diagnose, DIR_NAME, findInteract, goalStep, idx, type InteractTarget } from './sim/world';
+import { canPlace, capacity, createWorld, diagnose, DIR_NAME, findInteract, goalStep, idx, type InteractTarget } from './sim/world';
 import {
   active, findPostTarget, GEAR, GEAR_LIST, gearSlots, isDone, MISSIONS, notebookOpen, routeOpen, stamps, STAMP_TOTAL, type PostTarget,
 } from './sim/post';
@@ -13,9 +14,10 @@ import { loadArt, type Icons } from './render/sprites';
 import { createAuth, type Account } from './net/auth';
 import { Sfx } from './ui/audio';
 import {
-  clearNotices, LINE, notice, renderChart, renderComplete, renderDock, renderFactory, renderGuide, renderKeys, renderPause, renderSheet, show, tickNotices, updateHud,
-  type DockSale, type Mode, type PauseRow,
+  clearNotices, keycap, LINE, notice, renderChart, renderComplete, renderFactory, renderGuide, renderKeys, renderPause, renderSheet, set, show, tickNotices, updateHud,
+  won, type Mode, type PauseRow,
 } from './ui/hud';
+import { newShop, recommendedUpgrade, renderShop, shopMove, shopPress, shopTab, type DockSale, type ShopState } from './ui/shop';
 import { LoginScreen } from './ui/login';
 
 const ICON_NAMES = ['anchor', 'bolt', 'box', 'brick', 'buoy', 'chart', 'clock', 'coin', 'dock', 'factory', 'flag', 'gear', 'hammer', 'press', 'pump', 'rake', 'salt', 'wave'];
@@ -63,8 +65,18 @@ let cursor: BuildCursor | null = null;
 let buildKind: BuildKind = 'intake';
 let buildDir: Dir = 3;
 let factorySel = 0;
-let dockSel = 0;
-let dockSale: DockSale = { amount: 0, salt: 0, brick: 0, gave: 0 };
+let shop: ShopState = newShop('dock');
+/** The last walk into the dock, and when (sim seconds): the shop shows it if it is recent (board 39). */
+let lastDock: { sale: DockSale; at: number } | null = null;
+/** Picking a work area (board 44): the cursor and the first corner once set. */
+let areaPick: { x: number; y: number; corner: { x: number; y: number } | null } | null = null;
+/** Periodic and worker sales are told as 5-second sums (GDD 37). */
+const saleSums: Record<'sale' | 'crew', { salt: number; amount: number; since: number }> = {
+  sale: { salt: 0, amount: 0, since: -1 }, crew: { salt: 0, amount: 0, since: -1 },
+};
+/** The bottom key guide; on by default, kept per account on this device (GDD 23, board 18). */
+let hints = true;
+const hintsKey = () => `saltway.keys.${account?.id ?? 'guest'}`;
 let pauseSel = 0;
 let notebookSel = 0;
 let islesSel = 0;
@@ -90,6 +102,11 @@ const login = new LoginScreen(auth, enterGame);
 /** Straight into the game once signed in and named (board 23): the last save on this device, or a new start. */
 function enterGame(a: Account) {
   account = a;
+  try {
+    hints = localStorage.getItem(hintsKey()) !== '0';
+  } catch {
+    hints = true;
+  }
   const saved = readSave();
   world = saved?.world ?? createWorld();
   prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
@@ -122,12 +139,13 @@ function setMode(m: Mode) {
     lastInput = '';
   }
   mode = m;
-  show('sheet', m === 'build');
+  show('sheet', m === 'build' || m === 'area');
   show('side', m === 'play');
   // One centred window, styled per mode (boards 05, 11, 12, 18, 19, 27, 29, 34, 35).
-  const windowed = ['factory', 'dock', 'pause', 'guide', 'chart', 'complete', 'notebook', 'isles', 'rebuild', 'gear'].includes(m);
+  const windowed = ['factory', 'shop', 'pause', 'guide', 'chart', 'complete', 'notebook', 'isles', 'rebuild', 'gear'].includes(m);
   document.getElementById('modal')!.className = `frame ${m}${windowed ? '' : ' hidden'}`;
   if (m !== 'build') cursor = null;
+  if (m !== 'area') areaPick = null;
   refreshPanels();
 }
 
@@ -150,6 +168,7 @@ function pauseRows(): PauseRow[] {
   return [
     { id: 'resume', title: '계속하기', sub: '흰부두로 돌아갑니다.', right: 'Space', icon: 'anchor' },
     { id: 'guide', title: '키 안내', sub: '이동 · 채집 · 건설 · 공장', right: '보기', icon: 'chart' },
+    { id: 'hints', title: '하단 조작 안내', sub: '화면 아래에 지금 쓸 수 있는 키를 보여 줍니다.', right: hints ? '켜짐' : '꺼짐', icon: 'flag' },
     { id: 'sound', title: '소리', sub: '효과음과 배경 음악', right: `${sfx.muted ? '꺼짐' : '켜짐'}　M`, icon: 'wave' },
     { id: 'keys', title: '키 바꾸기', sub: '기본 키 배치', right: '준비 중', icon: 'gear', off: true },
     { id: 'quit', title: '저장 후 나가기', sub: '현재 군도를 저장하고 로그아웃합니다.', right: '나가기', icon: 'dock' },
@@ -164,7 +183,8 @@ function refreshPanels() {
     renderSheet(world, cursor, r.cost);
   }
   if (mode === 'factory') renderFactory(world, factorySel);
-  if (mode === 'dock') renderDock(world, dockSel, dockSale);
+  if (mode === 'shop') renderShop(world, shop, me());
+  if (mode === 'area') renderArea();
   if (mode === 'pause') renderPause(pauseRows(), pauseSel, true);
   if (mode === 'guide') renderGuide();
   if (mode === 'complete') renderComplete(world, 1);
@@ -229,7 +249,8 @@ function handleEvents() {
       case 'break':
         sfx.play('break');
         renderer.burst(world, e.k, 'break');
-        if (e.n) renderer.pop(world, e.k, `소금 +${e.n}`);
+        // 결정's extra salt is told apart with a star (GDD 38).
+        if (e.n) renderer.pop(world, e.k, e.bonus ? `소금 +${e.n} ★${e.bonus}` : `소금 +${e.n}`);
         break;
       case 'water': {
         sfx.play('water');
@@ -242,13 +263,65 @@ function handleEvents() {
         toldWater = true;
         break;
       }
-      case 'full': notice('warn', '짐이 가득 참', '부두로 돌아가 E로 하역하세요. 허리띠를 사면 짐이 5칸 늘어요.', { icon: 'box' }); sfx.play('error'); break;
-      case 'width': notice('info', e.narrow ? '한 칸 긁기' : `넓게 긁기 · ${e.width}칸`, e.narrow ? '좁은 수로를 낼 때 써요. V로 다시 넓혀요.' : '', { icon: 'rake', ms: 1800 }); break;
-      case 'sale':
-        sales.push({ t: world.s.time, amount: e.amount });
-        sfx.play('sale');
-        if (!e.auto) dockSale = { ...dockSale, amount: dockSale.amount + e.amount, salt: dockSale.salt + (e.salt ?? 0), brick: dockSale.brick + (e.brick ?? 0) };
+      case 'full': {
+        // GDD 37: point at a shorter period or a bigger bag.
+        const text = !world.s.market.opened ? '부두의 동전 무늬 칸에 들어가면 바로 팔려요.'
+          : !world.s.market.sale ? 'U → 자동 판매에서 정기 판매를 사면 어디서든 팔려요.'
+          : 'U에서 판매 주기를 줄이거나 허리띠로 짐을 늘리세요.';
+        notice('warn', '짐이 가득 참', text, { icon: 'box' });
+        sfx.play('error');
         break;
+      }
+      case 'width': notice('info', e.narrow ? '한 칸 긁기' : `넓게 긁기 · ${e.width}칸`, e.narrow ? '좁은 수로를 낼 때 써요. V로 다시 넓혀요.' : '', { icon: 'rake', ms: 1800 }); break;
+      case 'sale': {
+        if (e.amount) sales.push({ t: world.s.time, amount: e.amount });
+        if (e.source === 'dock') {
+          sfx.play('sale');
+          if (e.pid !== PID) break;
+          const sale = { amount: e.amount, salt: e.salt ?? 0, brick: e.brick ?? 0, gave: e.gave ?? 0 };
+          lastDock = { sale, at: world.s.time };
+          const what: string[] = [];
+          if (sale.salt) what.push(`소금 ${sale.salt}개`);
+          if (sale.brick) what.push(`벽돌 ${sale.brick}장`);
+          const title = sale.amount ? `부두 판매 · ${what.join(' · ')} +${won(sale.amount)}` : '부두 납품';
+          notice('ok', title, sale.gave ? `벽돌 ${sale.gave}장 공공 납품` : '', { icon: 'coin', ms: 2600 });
+        } else if (e.source === 'sale' || e.source === 'crew') {
+          const sum = saleSums[e.source];
+          if (sum.since < 0) sum.since = world.s.time;
+          sum.salt += e.salt ?? 0;
+          sum.amount += e.amount;
+          if (e.source === 'crew') renderer.coin(world, e.worker ?? 0);
+        }
+        break;
+      }
+      case 'firstSale':
+        notice('info', 'E 상점 열기 · U 현장 상점', '부두 안에서는 E, 어디서든 U로 강화하고 고용해요.', { icon: 'coin', ms: 7000 });
+        break;
+      case 'saleTier': {
+        const t = SALE_TIERS[e.tier - 1];
+        notice('ok', `${t.name} · ${e.tier}단계`, `${t.period}초마다 내 짐의 소금을 팔아요.`, { icon: 'coin' });
+        sfx.play('build');
+        writeSave();
+        break;
+      }
+      case 'hired':
+        notice('ok', `염전 일꾼 ${e.count}마리 고용`, `모두 ${e.total}마리 · 처음에는 혼합으로 떨어진 소금부터 주워요.`, { icon: 'coin' });
+        sfx.play('build');
+        writeSave();
+        break;
+      case 'role': sfx.play('hit'); break;
+      case 'area': notice('ok', '작업 구역 지정', `채취 가능 ${e.tiles}칸 · 채취와 혼합 일꾼이 파요.`, { icon: 'chart' }); writeSave(); break;
+      case 'areaDry': notice('info', '작업 구역이 비었어요', 'U → 염전 일꾼에서 새 구역을 지정하세요.', { icon: 'chart', key: 'U', ms: 5000 }); break;
+      case 'mod': {
+        const d = MODS[e.line];
+        if (e.bought) notice('ok', `${d.tiers[e.tier - 1][0]} · ${d.name} ${e.tier}단계`, d.tiers[e.tier - 1][1], { icon: `art/rake-${e.line}.svg`, ms: 4000 });
+        else notice('info', `${d.name} 장착`, d.pitch, { icon: `art/rake-${e.line}.svg`, ms: 2400 });
+        sfx.play(e.bought ? 'bell' : 'build');
+        writeSave();
+        break;
+      }
+      case 'rake': renderer.rakeFx(world, e.line, e.k); break;
+      case 'echo': renderer.rakeFx(world, 'echo', e.k); break;
       case 'take': notice('info', `${ITEM_NAME[e.item]} ${e.count}개 받음`, '', { icon: e.item }); break;
       case 'deposit': notice('info', `${ITEM_NAME[e.item]} ${e.count}개 넣음`, '', { icon: e.item }); break;
       case 'built': {
@@ -263,8 +336,13 @@ function handleEvents() {
       case 'bought':
         notice('ok', `${UPGRADES[e.key].name} ${e.level}단계`, UPGRADES[e.key].per, { icon: 'coin' });
         sfx.play('build');
-        // Move on to the next recommended upgrade (GDD 22).
-        if (mode === 'dock') dockSel = recommended(UPGRADE_ORDER.indexOf(e.key) + 1);
+        // The first trade moves on to the periodic sale, later ones to the next upgrade (GDD 23).
+        if (mode === 'shop') {
+          if (world.s.goal <= 1 && !world.s.market.sale) {
+            shop.tab = 'sale';
+            shop.sel = 0;
+          } else shop.sel = recommendedUpgrade(world, UPGRADE_ORDER.indexOf(e.key) + 1);
+        }
         writeSave();
         break;
       case 'error': notice('warn', e.text, ''); sfx.play('error'); break;
@@ -321,18 +399,6 @@ function handleEvents() {
   }
 }
 
-/**
- * The shop's pick: from `from` on, the first upgrade not owned yet, else the first that can still go up.
- * Opening the shop starts at the top, so the first trade lands on speed (GDD 22).
- */
-function recommended(from = 0): number {
-  const u = world.s.upgrades;
-  const n = UPGRADE_ORDER.length;
-  const order = Array.from({ length: n }, (_, i) => (from + i) % n);
-  const ok = (i: number) => u[UPGRADE_ORDER[i]] < UPGRADES[UPGRADE_ORDER[i]].max && !upgradeLock(u, UPGRADE_ORDER[i]);
-  return order.find((i) => ok(i) && !u[UPGRADE_ORDER[i]]) ?? order.find(ok) ?? dockSel;
-}
-
 /** The moment enough salt is in hand, point at the dock and the sale it will make (GDD 8). */
 let lastStage = '';
 function watchFirstGoal() {
@@ -344,7 +410,7 @@ function watchFirstGoal() {
     const dx = dock.x + dock.w / 2 - p.x;
     const dy = dock.y + dock.h / 2 - p.y;
     const dir = DIR_NAME[Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0];
-    notice('ok', `소금 ${p.inv.salt}개 모음`, `${dir}쪽 부두에서 E로 팔면 예상 ${st.have.toLocaleString('ko-KR')}원`, { icon: 'anchor', ms: 5000 });
+    notice('ok', `소금 ${p.inv.salt}개 모음`, `${dir}쪽 부두의 동전 무늬 칸에 들어가면 예상 +${won(st.have)}`, { icon: 'anchor', ms: 5000 });
   }
   lastStage = stage;
 }
@@ -373,12 +439,76 @@ async function watchSession(now: number) {
   if (!me.ok && me.code === 'unauthorized' && mode !== 'login') void leaveGame('로그인이 끝났어요. 진행은 저장했어요. 다시 로그인하세요.');
 }
 
+/** E at the dock or U anywhere: the shop on the upgrades, the trip's sale on top if it is recent (boards 38, 39). */
+function openShop(from: ShopState['from']) {
+  const recent = lastDock && world.s.time - lastDock.at < 30 ? lastDock.sale : null;
+  shop = newShop(from, recent);
+  shop.sel = recommendedUpgrade(world);
+  // The first trade: speed first, then the periodic sale (GDD 23).
+  const st = goalStep(world, me());
+  if (st?.key === 'sale') shop.tab = 'sale';
+  setMode('shop');
+}
+
+/** Board 44: from the shop's 구역 지정 to a cursor on the map, starting at the player's feet or the current area. */
+function openArea() {
+  const p = me();
+  const a = world.s.market.area;
+  setMode('area');
+  areaPick = a ? { x: a.x, y: a.y, corner: null } : { x: Math.floor(p.x), y: Math.floor(p.y), corner: null };
+  refreshPanels();
+}
+
+/** The rectangle between the first corner and the cursor, or the cursor alone before the first E. */
+function pickedArea(): Area | null {
+  if (!areaPick) return null;
+  const c = areaPick.corner ?? { x: areaPick.x, y: areaPick.y };
+  const x = Math.min(c.x, areaPick.x);
+  const y = Math.min(c.y, areaPick.y);
+  return clampArea(world.s, { x, y, w: Math.abs(c.x - areaPick.x) + 1, h: Math.abs(c.y - areaPick.y) + 1 });
+}
+
+/** The area preview panel (board 44): size, diggable tiles, skipped ones, and where the sea will come in. */
+function renderArea() {
+  const a = pickedArea();
+  if (!a || !areaPick) return;
+  const info = areaInfo(world.s, a);
+  const step = areaPick.corner ? '두 번째 모서리' : '첫 모서리';
+  set('sheet', `<h2><img src="icons/flag.svg" alt="">작업 구역</h2>
+    <div class="kv"><span>지금 고를 곳</span><b>${step}</b></div>
+    <div class="kv"><span>선택 크기</span><b>${a.w} × ${a.h}칸</b></div>
+    <div class="kv"><span>채취 가능</span><b>${info.dig}칸</b></div>
+    <div class="kv"><span>보호 대상</span><b>${info.guarded}칸</b></div>
+    <div class="kv"><span>새 물길</span><b>${info.wet.length}칸</b></div>
+    <div class="note">물결 표시는 채취 후 물이 들어오는 길입니다. × 표시는 건너뜁니다. 최대 ${AREA_MAX} × ${AREA_MAX}칸.</div>
+    <div class="btn go ${areaPick.corner && info.dig ? '' : 'off'}">${keycap('E')}${areaPick.corner ? '이 구역으로 확정' : '여기를 첫 모서리로'}</div>`);
+}
+
+/** Periodic and worker sales: one notice per source every five seconds of play (GDD 37). */
+function tellSales() {
+  for (const src of ['sale', 'crew'] as const) {
+    const sum = saleSums[src];
+    if (sum.since < 0 || world.s.time - sum.since < 5 - 1e-6) continue;
+    if (sum.amount) notice('info', `${src === 'sale' ? '정기 판매' : '일꾼 판매'} · 소금 ${sum.salt}개 +${won(sum.amount)}`, '', { icon: 'coin', ms: 2400 });
+    saleSums[src] = { salt: 0, amount: 0, since: -1 };
+  }
+}
+
 // ── keyboard ──
 const MOVE: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
 function pauseAction(id: PauseRow['id']) {
   if (id === 'resume') setMode('play');
   if (id === 'guide') setMode('guide');
+  if (id === 'hints') {
+    hints = !hints;
+    try {
+      localStorage.setItem(hintsKey(), hints ? '1' : '0');
+    } catch {
+      /* the choice lasts this session */
+    }
+    refreshPanels();
+  }
   if (id === 'sound') {
     sfx.muted = !sfx.muted;
     refreshPanels();
@@ -410,16 +540,12 @@ addEventListener('keydown', (e) => {
           gearSel = Math.max(0, GEAR_LIST.findIndex((g) => g.key && !world.s.post.gear.includes(g.key)));
           setMode('gear');
         } else if (act.post) queue.push({ t: 'post', pid: PID });
-        else if (t?.kind === 'dock') {
-          // Board 11: sell the whole bag at once, then show what it came to and the upgrades.
-          dockSale = { amount: 0, salt: 0, brick: 0, gave: 0 };
-          const delivered = world.s.stats.delivered;
-          queue.push({ t: 'sell', pid: PID });
-          dockSel = recommended();
-          setMode('dock');
-          dockSale.gave = world.s.stats.delivered - delivered;
-          refreshPanels();
-        } else if (t) queue.push({ t: 'interact', pid: PID });
+        else if (t?.kind === 'dock') openShop('dock');
+        else if (t) queue.push({ t: 'interact', pid: PID });
+      }
+      if (code === 'KeyU') {
+        if (world.s.market.opened) openShop('field');
+        else notice('info', '아직 현장 상점이 없어요', '부두의 동전 무늬 칸에 한 번 들어가 팔면 U로 어디서든 열려요.', { icon: 'coin' });
       }
       if (code === 'KeyV') queue.push({ t: 'width', pid: PID });
       if (code === 'KeyJ') {
@@ -573,18 +699,78 @@ addEventListener('keydown', (e) => {
       refreshPanels();
       break;
     }
-    case 'dock': {
-      // Two columns of cards (board 37): up and down move a row, left and right a column.
-      const n = UPGRADE_ORDER.length;
-      if (code === 'ArrowUp' || code === 'KeyW') dockSel = (dockSel + n - 2) % n;
-      if (code === 'ArrowDown' || code === 'KeyS') dockSel = (dockSel + 2) % n;
-      if (code === 'ArrowLeft' || code === 'KeyA') dockSel = (dockSel + n - 1) % n;
-      if (code === 'ArrowRight' || code === 'KeyD') dockSel = (dockSel + 1) % n;
-      if (code === 'KeyE' && !e.repeat) {
-        queue.push({ t: 'buy', pid: PID, key: UPGRADE_ORDER[dockSel] });
-        flushPaused();
+    case 'shop': {
+      if (shop.typing !== null) {
+        // 직접 입력: digits, Backspace, E or Enter to keep, Esc to drop (board 41).
+        const digit = /^(?:Digit|Numpad)(\d)$/.exec(code);
+        if (digit && shop.typing.length < 3) shop.typing += digit[1];
+        if (code === 'Backspace') shop.typing = shop.typing.slice(0, -1);
+        if ((code === 'KeyE' || code === 'Enter') && !e.repeat) {
+          queue.push({ t: 'saleKeep', pid: PID, n: Math.min(capacity(world.s), Number(shop.typing || '0')) });
+          shop.typing = null;
+          flushPaused();
+        }
+        if (code === 'Escape') shop.typing = null;
+        refreshPanels();
+        break;
       }
-      if (code === 'Escape') setMode('play');
+      // ← → tabs, ↑ ↓ items, E buys (board 39).
+      if (code === 'ArrowLeft' || code === 'KeyA') shopTab(shop, -1);
+      if (code === 'ArrowRight' || code === 'KeyD') shopTab(shop, 1);
+      if (code === 'ArrowUp' || code === 'KeyW') shopMove(shop, -1);
+      if (code === 'ArrowDown' || code === 'KeyS') shopMove(shop, 1);
+      if (code === 'KeyE' && !e.repeat) {
+        const r = shopPress(world, shop, me());
+        if (r && 'cmd' in r) {
+          queue.push(r.cmd);
+          flushPaused();
+        } else if (r && 'area' in r) {
+          openArea();
+          break;
+        } else if (r && 'error' in r) sfx.play('error');
+      }
+      if (code === 'Escape' || (code === 'KeyU' && !e.repeat && shop.from === 'field')) {
+        setMode('play');
+        break;
+      }
+      refreshPanels();
+      break;
+    }
+    case 'area': {
+      if (!areaPick) break;
+      const mv = MOVE[code];
+      if (mv) {
+        areaPick.x = Math.max(0, Math.min(world.s.w - 1, areaPick.x + mv[0]));
+        areaPick.y = Math.max(0, Math.min(world.s.h - 1, areaPick.y + mv[1]));
+        // The second corner stays within 12 tiles of the first.
+        const c = areaPick.corner;
+        if (c) {
+          areaPick.x = Math.max(c.x - AREA_MAX + 1, Math.min(c.x + AREA_MAX - 1, areaPick.x));
+          areaPick.y = Math.max(c.y - AREA_MAX + 1, Math.min(c.y + AREA_MAX - 1, areaPick.y));
+        }
+      }
+      if ((code === 'KeyE' || code === 'Enter') && !e.repeat) {
+        if (!areaPick.corner) areaPick.corner = { x: areaPick.x, y: areaPick.y };
+        else {
+          const a = pickedArea()!;
+          if (areaInfo(world.s, a).dig) {
+            queue.push({ t: 'area', pid: PID, area: a });
+            flushPaused();
+            shop.tab = 'crew';
+            setMode('shop');
+            break;
+          }
+          notice('warn', '채취할 소금이 없어요', '소금층이 있는 곳을 골라 주세요.', { icon: 'chart' });
+          sfx.play('error');
+        }
+      }
+      if (code === 'Escape') {
+        if (areaPick.corner) areaPick.corner = null;
+        else {
+          setMode('shop');
+          break;
+        }
+      }
       refreshPanels();
       break;
     }
@@ -665,6 +851,7 @@ function frame(now: number) {
     }
     watchFactory(now);
     watchFirstGoal();
+    tellSales();
   } else acc = 0;
   void watchSession(now);
   const a = mode === 'play' ? acc / TICK : 1;
@@ -681,6 +868,7 @@ function frame(now: number) {
     play: mode === 'play',
     cursor: mode === 'build' ? cursor : null,
     mark,
+    area: areaPick ? { cursor: { x: areaPick.x, y: areaPick.y }, rect: pickedArea(), info: pickedArea() ? areaInfo(world.s, pickedArea()!) : null } : null,
     interact: act.b,
     post: act.post,
     me: PID,
@@ -690,10 +878,15 @@ function frame(now: number) {
   while (sales.length && sales[0].t < world.s.time - 60) sales.shift();
   updateHud(world, sales.reduce((n, x) => n + x.amount, 0));
   updatePostHud(world, me());
-  const keyCtx = { notebook: notebookOpen(world.s), isle: me().at === 'tide', route: routeOpen(world.s) };
+  const keyCtx = {
+    notebook: notebookOpen(world.s), isle: me().at === 'tide', route: routeOpen(world.s),
+    field: world.s.market.opened, dock: me().inDock, corner: !!areaPick?.corner,
+  };
   renderKeys(mode, held.has('KeyF'), mode === 'play' && !keyCtx.isle ? widthLabel() : null, keyCtx);
+  // With the guide off only the trigger marks stay; the pause menu keeps its keys so it can be turned back on.
+  show('keys', hints || mode === 'pause');
   tickNotices();
-  if (mode === 'dock' || mode === 'factory' || mode === 'chart') refreshPanels();
+  if (mode === 'shop' || mode === 'factory' || mode === 'chart') refreshPanels();
   requestAnimationFrame(frame);
 }
 
