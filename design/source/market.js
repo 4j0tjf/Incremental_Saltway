@@ -12,17 +12,22 @@ const scenes = [
  ['47-crush','파쇄','단단한 칸에 첫 타격을 강화하고 남는 힘을 다음 칸으로 넘긴다.'],
  ['48-prism','결정','직접 완파한 칸 수에 따라 추가 소금을 얻는다.'],
  ['49-echo','메아리','주변에서 이미 긁던 소금을 마저 채집한다. 한 칸 모드에서는 발동하지 않는다.'],
- ['50-buoy','방향 부표','물 위에서 화물을 다음 설비까지 보낸다. 가운데 부표를 돌려 막힘과 복구를 비교할 수 있다.']
+ ['50-buoy','방향 부표','물 위에서 화물을 다음 설비까지 보낸다. 가운데 부표를 돌려 막힘과 복구를 비교할 수 있다.'],
+ ['51-value','소금 단가','소금 한 개의 가격을 0.2원씩 네 번 올릴 수 있다. E로 강화한 뒤 자동 판매 탭에서 소금 40개의 예상 수입을 확인해 보자.'],
+ ['52-stride','장화 강화','한 번에 초당 0.8칸씩 빨라진다. 24칸을 걷는 데 걸리는 시간이 6초에서 최단 3초로 줄어든다.'],
+ ['53-limit','최대 단계','기본 강화 아홉 항목을 모두 완료한 상점이다. 최대 단계에서는 가격 대신 완료 표시가 뜨고 추가 비용이 들지 않는다.'],
+ ['54-payout','강화 후 정산','단가 4단계에서 소금 40개는 112원이다. 10개를 남기면 30개만 판매해 84원을 받는다.']
 ]
 const gear = [
  ['speed','채집 속도',10,5,'타격 간격',n=>(.6/(1+.2*n)).toFixed(2)+'초','같은 시간에 소금을 더 자주 긁습니다.'],
  ['width','채집 범위',20,2,'채집 폭',n=>(1+2*n)+'칸','정면과 양옆을 함께 긁습니다. V로 한 칸과 최대 폭을 전환합니다.'],
  ['belt','허리띠',30,6,'내 짐',n=>40+5*n+'칸','한 번에 더 많이 실을 수 있습니다.'],
  ['blade','넓은 날',40,1,'10칸 수확',n=>10+5*n+'개','직접 채집할 때 두 칸마다 소금 1개를 더 얻습니다.'],
- ['boots','장화',50,5,'이동 속도',n=>(4+.4*n).toFixed(1)+'칸/초','섬과 부두를 더 빠르게 이동합니다.'],
+ ['stride','장화',50,5,'이동 속도',n=>(4+.8*n).toFixed(1)+'칸/초','강화할 때마다 초당 0.8칸씩 빨라집니다. 최대 5회 강화하면 기본 속도의 두 배로 걷습니다.'],
  ['net','흡착망',60,4,'회수 반경',n=>(1.5+.5*n)+'칸','더 먼 곳에 떨어진 소금도 끌어옵니다.'],
  ['pole','장대',70,3,'전방 거리',n=>1+n+'칸','정면의 소금층에 더 멀리 닿습니다.'],
- ['sort','소금 선별',100,1,'10칸 수확',n=>15+10*n+'개','직접 완파한 칸마다 소금 1개를 더 얻습니다.']
+ ['sort','소금 선별',100,1,'10칸 수확',n=>15+10*n+'개','직접 완파한 칸마다 소금 1개를 더 얻습니다.'],
+ ['value','소금 단가',30,4,'개당 가격',n=>unit(n).toFixed(1)+'원','부두·정기 판매·일꾼이 파는 소금에 적용됩니다. 소금벽돌은 기존처럼 한 장에 6원입니다.']
 ]
 const branches = [
  ['rush','연타','빠른 연속 채집','물살 갈퀴','#874024','#f69a33','속도 1단계 기준 · 물살 발동 시 초당 4.25회','타격을 이어 갈수록 작업이 빨라집니다.',
@@ -58,17 +63,23 @@ const keys=(...rows)=>'<div class="keybar">'+rows.map(([a,b,c])=>btn(c||'noop','
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi))
 const price=n=>n.toLocaleString('ko-KR')+'원'
 const periods=[0,5,3,2,1,.5],fees=[10,20,40,80,160],roles=['수거','채취','혼합','대기']
-const startCash=[20,20,10,320,580,280,190,128,260,260,260,260,1100]
+const startCash=[20,20,10,320,580,280,190,128,260,260,260,260,1100,300,600,840,86]
 const param=new URLSearchParams(location.search)
 let S,noticeTimer,animation
 function selectPage(i){
  i=(i+scenes.length)%scenes.length
- S={i,scene:i,cash:startCash[i],sel:i===3?2:0,lv:Array(8).fill(0),sold:i!==0,auto:i===3?1:i>=4?2:0,on:i>=3,save:i===3?10:0,salt:i===3?32:0,lock:i===3?4:0,
+ S={i,scene:i,cash:startCash[i],sel:i===3?2:0,lv:Array(gear.length).fill(0),sold:i!==0,auto:i===3?1:i>=4?2:0,on:i>=3,save:i===3?10:0,salt:i===3?32:0,lock:i===3?4:0,
    hires:i===5?20:i<=4?0:6,qty:1,work:i===5?[6,8,4,2]:i<=4?[0,0,0,0]:[2,2,2,0],
    mods:Array(4).fill(i>=8?2:0),equipped:-1,zone:[7,6],anchor:[0,1],turn:0,hidden:false}
  if(i>=2)S.lv[0]=1
  if(i===0)S.cash=20
  if(i===5)S.sel=2
+ if(i>=13){
+  S.i=i===16?2:1
+  S.sel=i===14?4:i===16?0:8
+  S.lv=i===15?gear.map(g=>g[3]):[2,1,0,1,0,1,0,0,i===16?4:0]
+  S.salt=40
+ }
  $('message').textContent=''
  $('title').textContent=scenes[i][0].slice(0,2)+'　'+scenes[i][1]
  $('caption').textContent=scenes[i][2]
@@ -86,29 +97,44 @@ function charge(n){if(S.cash<n){say('자금이 '+price(n-S.cash)+' 부족합니�
 function shop(){
  const k=tab()
  const icons=[img('gear'),img('coin'),bot(0,.875),img('rake')]
- return '<div class="shade"></div><div class="shop frame"><div class="boxhead">'+img('anchor')+(S.i===1?'흰부두 장비 상점':'흰부두 현장 상점')+'<span class="pill">'+(S.i===1?'부두':'U　현장 구매')+'</span><div class="row money">'+img('coin')+'<em>공동 자금</em>'+price(S.cash)+'</div>'+btn('close','close','×','상점 닫기')+'</div><div class="tabs">'+['기본 강화','자동 판매','염전 노예','갈퀴 개조'].map((n,i)=>btn('tab:'+i,i===k?'active':'',icons[i]+n)).join('')+'</div>'+[tools,sale,crew,rakes][k]()+keys(['← →','상점 탭','right'],['↑ ↓','항목 선택','down'],['E','선택 / 구입','ok'],['Esc','닫기','close'])+'</div>'
+ return '<div class="shade"></div><div class="shop frame"><div class="boxhead">'+img('anchor')+(S.i===1&&S.scene<=1?'흰부두 장비 상점':'흰부두 현장 상점')+'<span class="pill">'+(S.i===1&&S.scene<=1?'부두':'U　현장 구매')+'</span><div class="row money">'+img('coin')+'<em>공동 자금</em>'+price(S.cash)+'</div>'+btn('close','close','×','상점 닫기')+'</div><div class="tabs">'+['기본 강화','자동 판매','염전 노예','갈퀴 개조'].map((n,i)=>btn('tab:'+i,i===k?'active':'',icons[i]+n)).join('')+'</div>'+[tools,sale,crew,rakes][k]()+keys(['← →','상점 탭','right'],['↑ ↓','항목 선택','down'],['E','선택 / 구입','ok'],['Esc','닫기','close'])+'</div>'
 }
 function cost(i){return Math.ceil(gear[i][2]*14**S.lv[i]/10**S.lv[i])}
+// Each example starts with no carried fraction. Keep prices in tenths until settlement.
+function tenths(q,level=S.lv[8]){return q*(20+level*2)}
+function unit(level){return tenths(1,level)/10}
+function revenue(q,level){return Math.floor(tenths(q,level)/10)}
 function tools(){
- const i=S.sel,m=S.lv[i],g=gear[i],locked=i===7&&!S.lv[3],max=m===g[3],p=cost(i)
- let t='<div class="split basic"><div class="tower"><div class="row paper" style="flex-direction:row;padding:12px 16px">'+img('coin')+'<b class="teal">부두 판매　+20원</b><small class="end">소금 10개 × 2원</small></div><div class="cards">'
- gear.forEach(([id,name,,cap],j)=>{
-  t+=btn('gear:'+j,'entry'+(i===j?' hot':''),img('up-'+id)+'<div><b>'+name+'</b><small>'+S.lv[j]+' / '+cap+(j===7&&!S.lv[3]?' · 잠김':'')+'</small></div><span class="price '+(S.cash<cost(j)?'scarce':'')+'">'+(S.lv[j]===cap?'최대':price(cost(j)))+'</span>')
+ const i=S.sel,m=S.lv[i],g=gear[i],cap=g[3],locked=i===7&&!S.lv[3],max=m>=cap,p=cost(i)
+ const pair=fn=>fn(m)+(max?'':' → '+fn(m+1))
+ const completed=gear.filter((row,j)=>row[3]===S.lv[j]).length
+ const first=S.scene<=1
+ let t='<div class="split basic"><div class="tower"><div class="row paper ledger">'+img(first?'coin':'gear')+'<b class="teal">'+(first?'부두 판매　+20원':'강화 완료　'+completed+' / 9종')+'</b><small class="end">'+(first?'소금 10개 × 2원':'군도 공용　·　항목별 횟수 제한')+'</small></div><div class="cards">'
+ gear.forEach(([id,name,,limit],j)=>{
+  const level=S.lv[j],full=level>=limit,blocked=j===7&&!S.lv[3]
+  t+=btn('gear:'+j,'entry'+(full?' complete':'')+(i===j?' hot':''),'<div class="row">'+img('up-'+id)+'<b>'+name+'</b></div>'+tier(limit,level)+'<div class="row"><small>'+level+' / '+limit+'</small><span class="price '+(!full&&S.cash<cost(j)?'scarce':'')+'">'+(full?'✓ 최대':blocked?'잠김':price(cost(j)))+'</span></div>')
  })
- t+='</div></div><div class="paper"><h2>'+g[1]+'<span class="end">'+tag(max?'최대':m+1+'단계')+'</span></h2><div class="poster">'+img('up-'+g[0])+'</div><p>'+g[6]+'</p><div style="margin-top:auto">'+stat(g[4],g[5](m)+(max?'':' → '+g[5](m+1)))+stat(p>S.cash?'부족 금액':'구입 후 잔액',max?'—':price(Math.abs(S.cash-p)))+'</div>'
- return t+act('ok',locked?'넓은 날 필요':max?'최대 단계':price(p)+'에 구입',max||locked||p>S.cash)+'</div></div>'
+ t+='</div></div><div class="paper detail"><h2>'+g[1]+'　'+m+' / '+cap+'<span class="end">'+tag(max?'강화 완료':(cap-m)+'회 남음')+'</span></h2>'
+ if(i===4||i===8){
+  const sale=i===8
+  const compare=sale?n=>price(revenue(40,n)):n=>(24/(4+.8*n)).toFixed(2)+'초'
+  t+='<div class="showcase '+(sale?'gold':'wind')+'">'+img('up-'+g[0])+'<div><small>'+(sale?'소금 40개 판매':'평지 24칸 이동')+'</small><b>'+pair(compare)+'</b></div></div>'
+  t+='<div class="steps">'+Array.from({length:cap+1},(_,j)=>'<div class="'+(j===m?'now':j===m+1?'soon':'')+'"><small>'+(j?j+'단계':'기본')+'</small><b>'+(sale?unit(j).toFixed(1)+'원':(4+.8*j).toFixed(1)+'칸')+'</b></div>').join('')+'</div>'
+ }else t+='<div class="poster">'+img('up-'+g[0])+'</div>'
+ t+='<p>'+g[6]+'</p><div style="margin-top:auto">'+stat(g[4],pair(g[5]))+(max?stat('남은 강화 횟수','0회'):stat(p>S.cash?'부족 금액':'구입 후 잔액',price(Math.abs(S.cash-p))))+'</div>'
+ return t+(max?'<button class="button capped" disabled>✓　최대 단계 도달</button>':act('ok',locked?'넓은 날 필요':price(p)+'에 구입',locked||p>S.cash))+'</div></div>'
 }
 function tier(n,l){return '<div class="tierline">'+Array.from({length:n},(_,i)=>'<i class="'+(i<l?'done':i===l?'future':'')+'"></i>').join('')+'</div>'}
 function sale(){
  let n=S.auto,p=fees[n],q=Math.max(0,S.salt-S.lock-S.save)
  let l='<h2>정기 판매<span class="end">'+tag(n?n+' / 5단계':'미구입')+'</span></h2><div class="poster">'+sprite('sale-bell',1,0,64,64,2)+'</div>'
  l+='<div class="row tier">판매 주기 <b class="end">'+(n?periods[n]+'초':'부두 진입만')+(n<5?' → '+periods[n+1]+'초':' · 최대')+'</b></div>'+tier(5,n)
- l+='<p>어디서든 내 짐의 소금을 개당 2원에 팝니다. 부두에 들어가면 주기와 관계없이 즉시 정산합니다.</p><div style="margin-top:auto">'+stat(S.cash>=p?'구입 후 잔액':'부족 금액',n===5?'—':price(Math.abs(S.cash-p)))+'</div>'+act('upgrade',n===5?'최대 단계':price(p)+(n?'에 주기 단축':'에 정기 판매 시작'),n===5||S.cash<p)
+ l+='<p>어디서든 내 짐의 소금을 개당 '+price(unit())+'에 팝니다. 부두에 들어가면 주기와 관계없이 즉시 정산합니다.</p><div style="margin-top:auto">'+stat(n===5?'남은 강화 횟수':S.cash>=p?'구입 후 잔액':'부족 금액',n===5?'0회':price(Math.abs(S.cash-p)))+'</div>'+act('upgrade',n===5?'최대 단계':price(p)+(n?'에 주기 단축':'에 정기 판매 시작'),n===5||S.cash<p)
  let r='<h2>내 판매 설정<span class="end">'+btn('toggle','toggle'+(S.on?'':' off'),S.on?'켜짐':'꺼짐')+'</span></h2>'
  r+=stat('내 짐 · 소금',S.salt+' / '+(40+5*S.lv[2])+'개')+stat('예약된 소금',S.lock+'개')+'<div class="row" style="margin-top:9px"><b>남길 소금</b><small class="end">개인 설정</small></div>'
  r+='<div class="picks">'+[0,5,10,20,-1].map(k=>btn('save:'+k,'tile'+(k===S.save||k===-1&&![0,5,10,20].includes(S.save)?' hot':''),k<0?'직접 입력':k+'개')).join('')+'</div>'
- r+=stat('판매 가능',(S.lock+S.save>S.salt?'비축 우선 · ':S.salt+' − '+S.lock+' − '+S.save+' = ')+q+'개')+stat('다음 예상액',price(2*q),'values')
- r+='<div style="margin-top:auto" class="tip">'+(S.on?'다음 판매까지 '+periods[n]+'초 · ':'정기 판매 꺼짐 · ')+'소금벽돌, 공장 창고와 회수함은 정기 판매에서 제외됩니다.</div>'
+ r+=stat('판매 가능',(S.lock+S.save>S.salt?'비축 우선 · ':S.salt+' − '+S.lock+' − '+S.save+' = ')+q+'개')+stat('예상액 · '+q+'개 × '+price(unit()),price(revenue(q)),'values')
+ r+='<div style="margin-top:auto" class="tip">'+(S.on?'다음 판매까지 '+periods[n]+'초 · ':'정기 판매 꺼짐 · ')+(tenths(q)%10?'남은 '+(tenths(q)%10)/10+'원은 다음 판매에 합산합니다.':'소금벽돌, 공장 창고와 회수함은 정기 판매에서 제외됩니다.')+'</div>'
  return '<div class="split sale"><div class="paper">'+l+'</div><div class="paper">'+r+'</div></div>'
 }
 function hireCost(){const q=Math.min(20-S.hires,S.qty);return q*(9+2*S.hires+q)}
@@ -273,7 +299,7 @@ function action(id){
   const step=a==='down'?1:-1
   if(k===3)S.i=8+(S.i-8+4+step)%4
   else{
-   let cap=[8,3,4][k]
+   let cap=[gear.length,3,4][k]
    S.sel=(S.sel+cap+step)%cap
    if(k===1){$('ui').querySelector(['[data-act="upgrade"]','[data-act="toggle"]','[data-act="save:10"]'][S.sel])?.focus({focusVisible:true});return}
   }
@@ -289,7 +315,7 @@ function action(id){
   else if(S.i===12)return action('turn')
   else if(k===0){
    const i=S.sel
-   if(S.lv[i]===gear[i][3])return say('이미 최대 단계입니다.')
+   if(S.lv[i]>=gear[i][3])return say('이미 최대 단계입니다.')
    if(i===7&&!S.lv[3])return say('넓은 날 구입 후 열립니다.')
    if(!charge(cost(i)))return
    S.lv[i]++;say(gear[i][1]+' '+S.lv[i]+'단계 구입 완료')
@@ -383,7 +409,7 @@ new ResizeObserver(scale).observe($('view'))
 async function start(){
  await Promise.all(files.map(async n=>{const im=new Image();assets[n]=im;im.src=path(n);await im.decode()}))
  await document.fonts.ready
- selectPage(clamp((Number(param.get('board'))||42)-38,0,12))
+ selectPage(clamp((Number(param.get('board'))||51)-38,0,scenes.length-1))
  scale();window.ready=true
  if(!param.has('still')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
   let last=-200
