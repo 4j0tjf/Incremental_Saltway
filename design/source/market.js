@@ -108,7 +108,7 @@ function charge(n){if(S.cash<n){say('자금이 '+price(n-S.cash)+' 부족합니�
 function shop(){
  const k=tab()
  const icons=[img('gear'),img('coin'),bot(0,.875),img('rake')]
- return '<div class="shade"></div><div class="shop frame"><div class="boxhead">'+img('anchor')+(S.i===1&&S.scene<=1?'흰부두 장비 상점':'흰부두 현장 상점')+'<span class="pill">'+(S.i===1&&S.scene<=1?'부두':'U　현장 구매')+'</span><div class="row money">'+img('coin')+'<em>공동 자금</em>'+price(S.cash)+'</div>'+btn('close','close','×','상점 닫기')+'</div><div class="tabs">'+['기본 강화','자동 판매','염전 일꾼','갈퀴 개조'].map((n,i)=>btn('tab:'+i,i===k?'active':'',icons[i]+n)).join('')+'</div>'+[tools,sale,crew,rakes][k]()+(S.scene>=17?'<div class="keybar tips">'+img('shop-hand')+'좌클릭　선택 / 실행　　우클릭　취소 / 닫기　　<kbd>↑ ↓</kbd>항목　<kbd>E</kbd>실행</div>':keys(['← →','상점 탭','right'],['↑ ↓','항목 선택','down'],['E','선택 / 구입','ok'],['Esc','닫기','close']))+'</div>'
+ return '<div class="shade"></div><div class="shop frame"><div class="boxhead">'+img('anchor')+(S.i===1&&S.scene<=1?'흰부두 장비 상점':'흰부두 현장 상점')+'<span class="pill">'+(S.i===1&&S.scene<=1?'부두':'U　현장 구매')+'</span><div class="row money">'+img('coin')+'<em>보유 자금</em>'+price(S.cash)+'</div>'+btn('close','close','×','상점 닫기')+'</div><div class="tabs">'+['기본 강화','자동 판매','염전 일꾼','갈퀴 개조'].map((n,i)=>btn('tab:'+i,i===k?'active':'',icons[i]+n)).join('')+'</div>'+[tools,sale,crew,rakes][k]()+(S.scene>=17?'<div class="keybar tips">'+img('shop-hand')+'좌클릭　선택 / 실행　　우클릭　취소 / 닫기　　<kbd>↑ ↓</kbd>항목　<kbd>E</kbd>실행</div>':keys(['← →','상점 탭','right'],['↑ ↓','항목 선택','down'],['E','선택 / 구입','ok'],['Esc','닫기','close']))+'</div>'
 }
 function cost(i){return Math.ceil(gear[i][2]*14**S.lv[i]/10**S.lv[i])}
 // Each example starts with no carried fraction. Keep prices in tenths until settlement.

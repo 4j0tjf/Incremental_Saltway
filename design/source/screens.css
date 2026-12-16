@@ -157,3 +157,15 @@ main[id="06-blockage"] .stages i:first-of-type,main[id="06-blockage"] .pick smal
 .close.phase0 .rake{transform:rotate(84deg);top:24px;left:16px}
 .close.phase1 .rake{transform:rotate(150deg);top:35px;left:4px}
 .close.phase2 .rake{transform:rotate(110deg);top:25px;left:12px}
+/* Constrained 3×3 dock shop. Keep the trial field visible at the right. */
+.ref9{position:absolute;z-index:5;left:24px;top:111px;width:864px;padding:22px 24px}
+#wharf + .ref9,#\31 1-wharf .ref9,#\33 7-starter .ref9{left:50%;transform:translateX(-50%)}
+.ref9 h2{display:flex;font-size:25px;align-items:center;justify-content:space-between}
+.ref9 h2 span{font-size:19px}.tabs9{padding:10px 17px;background:#814327;color:#fff4c7;border-radius:6px;font-size:18px;margin:14px 0}
+.tabs9 b{background:#ffd061;padding:5px 17px;color:#482418;border-radius:4px}.info9{font-size:17px;background:#fff4c4;border:2px solid #a35f2d;border-radius:5px;padding:10px 16px;color:#106152;margin-bottom:13px}
+.body9{display:grid;grid-template-columns:1fr 269px;gap:13px}.grid9{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.item9{font-size:17px;font-weight:bold;display:flex;align-items:center;flex-wrap:wrap;gap:7px;background:#ffce80;border:2px solid #965425;box-shadow:inset 0 3px #ffebac;border-radius:6px;padding:11px 9px}
+.item9 span{display:flex;width:100%;justify-content:space-between;font-size:16px}.item9 img{width:33px;height:33px}.pick9{background:#ffb647;box-shadow:inset 0 0 0 4px #fff3ae;border-color:#542611}
+.detail9{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:12px;padding:15px;background:#fff1c4;border:2px solid #ad6434;border-radius:6px;text-align:center;min-height:340px}.detail9 img{width:72px;height:72px}.detail9 strong{color:#126253}.detail9 small{font-size:16px}.detail9 .action{width:100%;font-size:17px;margin:0}.range9{background:#e9bc71;padding:15px;border-radius:4px;color:#116653;font-size:27px}
+
+[id="11-wharf"] .detail9 .action{display:flex;align-items:center;justify-content:center;gap:12px;background:#216452;color:#fff8d4;border:3px solid #492618;border-radius:6px;padding:11px}
