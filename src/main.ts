@@ -1,4 +1,4 @@
-import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, scrapeWidth, TICK, UPGRADE_ORDER, UPGRADES, type BuildKind } from './sim/data';
+import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, scrapeWidth, TICK, unitPrice, UPGRADES, type BuildKind } from './sim/data';
 import { AREA_MAX, areaInfo, clampArea, MODS, SALE_TIERS, type Area } from './sim/market';
 import { deserialize, SAVE_KEY, serialize } from './sim/save';
 import { applyCommands, step, targetTile, type Command } from './sim/step';
@@ -249,8 +249,12 @@ function handleEvents() {
       case 'break':
         sfx.play('break');
         renderer.burst(world, e.k, 'break');
-        // 결정's extra salt is told apart with a star (GDD 38).
-        if (e.n) renderer.pop(world, e.k, e.bonus ? `소금 +${e.n} ★${e.bonus}` : `소금 +${e.n}`);
+        // Where it went, as moved: the bag, the recovery box or both (GDD 9); 결정's extra with a star (GDD 38).
+        if (e.n) {
+          const boxed = e.boxed ?? 0;
+          const parts = [e.n > boxed ? `소금 +${e.n - boxed}` : '', boxed ? `회수함 +${boxed}` : ''].filter(Boolean);
+          renderer.pop(world, e.k, parts.join(' · ') + (e.bonus ? ` ★${e.bonus}` : ''));
+        }
         break;
       case 'water': {
         sfx.play('water');
@@ -264,12 +268,12 @@ function handleEvents() {
         break;
       }
       case 'full': {
-        // GDD 37: point at a shorter period or a bigger bag.
-        const text = !world.s.market.opened ? '부두의 동전 무늬 칸에 들어가면 바로 팔려요.'
-          : !world.s.market.sale ? 'U → 자동 판매에서 정기 판매를 사면 어디서든 팔려요.'
-          : 'U에서 판매 주기를 줄이거나 허리띠로 짐을 늘리세요.';
-        notice('warn', '짐이 가득 참', text, { icon: 'box' });
-        sfx.play('error');
+        // Once per filling, no warning sound: the rake keeps going and the overflow goes to the box (GDD 9).
+        if (e.pid !== PID) break;
+        const s = world.s;
+        const p = s.players.find((q) => q.id === PID);
+        const sale = s.market.sale && p?.sell.on ? ` · 정기 판매 ${Math.max(0, Math.ceil((p?.sell.left ?? 0) - 1e-6))}초` : '';
+        notice('info', `내 짐 ${capacity(s)}/${capacity(s)} · 계속 채집 가능`, `넘친 소금은 회수함으로${sale}`, { icon: 'box', ms: 4200 });
         break;
       }
       case 'width': notice('info', e.narrow ? '한 칸 긁기' : `넓게 긁기 · ${e.width}칸`, e.narrow ? '좁은 수로를 낼 때 써요. V로 다시 넓혀요.' : '', { icon: 'rake', ms: 1800 }); break;
@@ -278,7 +282,7 @@ function handleEvents() {
         if (e.source === 'dock') {
           sfx.play('sale');
           if (e.pid !== PID) break;
-          const sale = { amount: e.amount, salt: e.salt ?? 0, brick: e.brick ?? 0, gave: e.gave ?? 0 };
+          const sale = { amount: e.amount, salt: e.salt ?? 0, brick: e.brick ?? 0, gave: e.gave ?? 0, unit: unitPrice(world.s.upgrades) };
           lastDock = { sale, at: world.s.time };
           const what: string[] = [];
           if (sale.salt) what.push(`소금 ${sale.salt}개`);
@@ -336,12 +340,10 @@ function handleEvents() {
       case 'bought':
         notice('ok', `${UPGRADES[e.key].name} ${e.level}단계`, UPGRADES[e.key].per, { icon: 'coin' });
         sfx.play('build');
-        // The first trade moves on to the periodic sale, later ones to the next upgrade (GDD 23).
-        if (mode === 'shop') {
-          if (world.s.goal <= 1 && !world.s.market.sale) {
-            shop.tab = 'sale';
-            shop.sel = 0;
-          } else shop.sel = recommendedUpgrade(world, UPGRADE_ORDER.indexOf(e.key) + 1);
+        // The first trade moves on to the periodic sale (GDD 23); later the focus stays, so E again buys the next level (boards 51, 52).
+        if (mode === 'shop' && world.s.goal <= 1 && !world.s.market.sale) {
+          shop.tab = 'sale';
+          shop.sel = 0;
         }
         writeSave();
         break;

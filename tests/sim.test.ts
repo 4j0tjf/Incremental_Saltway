@@ -44,8 +44,11 @@ function factoryWorld() {
 }
 
 describe('economy formulas (GDD 28)', () => {
-  it('prices the base eight as ceil(B × 1.4^L) (GDD 28, 37)', () => {
+  it('prices the base nine as ceil(B × 1.4^L) (GDD 11, 28)', () => {
     expect([0, 1, 2, 3, 4].map((l) => upgradeCost('speed', l))).toEqual([10, 14, 20, 28, 39]);
+    // 소금 단가 30 → 83, 214 in all; 장화 50 → 193, 549 in all (GDD 11 table).
+    expect([0, 1, 2, 3].map((l) => upgradeCost('value', l))).toEqual([30, 42, 59, 83]);
+    expect([0, 1, 2, 3, 4].map((l) => upgradeCost('boots', l))).toEqual([50, 70, 98, 138, 193]);
     expect([upgradeCost('range', 0), upgradeCost('range', 1)]).toEqual([20, 28]);
     expect((['belt', 'blade', 'boots', 'magnet', 'pole', 'sort'] as UpgradeKey[]).map((k) => upgradeCost(k, 0))).toEqual([30, 40, 50, 60, 70, 100]);
   });
@@ -56,7 +59,8 @@ describe('economy formulas (GDD 28)', () => {
     expect([0, 1, 6].map((l) => upgradeStat('belt', u, l))).toEqual(['40칸', '45칸', '70칸']);
     expect([0, 1, 4].map((l) => upgradeStat('magnet', u, l))).toEqual(['1.5칸', '2칸', '3.5칸']);
     expect([0, 3].map((l) => upgradeStat('pole', u, l))).toEqual(['1칸', '4칸']);
-    expect([0, 5].map((l) => upgradeStat('boots', u, l))).toEqual(['초당 4칸', '초당 6칸']);
+    expect([0, 5].map((l) => upgradeStat('boots', u, l))).toEqual(['4.0칸/초', '8.0칸/초']);
+    expect([0, 4].map((l) => upgradeStat('value', u, l))).toEqual(['2.0원', '2.8원']);
     expect(upgradeStat('blade', u, 1)).toBe('15개');
     expect(upgradeStat('sort', { ...u, blade: 1 }, 1)).toBe('25개');
   });
@@ -221,12 +225,15 @@ describe('scraping and canals', () => {
     expect(v.s.drops).toEqual([]);
   });
 
-  it('stops scraping when the bag is full', () => {
+  it('keeps scraping when the bag is full: the salt goes to the recovery box, told once (GDD 9)', () => {
     const w = createWorld();
     w.s.players[0].inv.salt = 40;
     run(w, 10, [hold(1, 0, true)]);
-    expect(tileAt(w, 3, 19)).toBe(T.Salt);
-    expect(w.events.some((e) => e.type === 'full')).toBe(true);
+    expect(tileAt(w, 3, 19)).not.toBe(T.Salt);
+    expect(w.s.players[0].inv.salt).toBe(40);
+    expect(w.s.recovery.salt).toBe(1);
+    expect(w.events.filter((e) => e.type === 'full')).toEqual([{ type: 'full', pid: 1 }]);
+    expect(w.events.find((e) => e.type === 'break')).toMatchObject({ n: 1, dropped: false, boxed: 1 });
   });
 });
 
@@ -419,7 +426,7 @@ describe('save', () => {
     Object.assign(file.s.players[0], { hitTimer: 0.2, hitTile: 5 });
     delete file.s.players[0].narrow;
     const b = deserialize(JSON.stringify(file))!.world;
-    expect(b.s.upgrades).toEqual({ speed: 0, range: 0, belt: 1, blade: 1, boots: 2, magnet: 0, pole: 0, sort: 0 });
+    expect(b.s.upgrades).toEqual({ speed: 0, range: 0, belt: 1, blade: 1, boots: 2, magnet: 0, pole: 0, sort: 0, value: 0 });
     expect(b.s.drops).toEqual([]);
     expect(b.s.players[0]).not.toHaveProperty('hitTimer');
     expect(b.s.players[0].narrow).toBe(false);

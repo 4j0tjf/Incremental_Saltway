@@ -25,7 +25,7 @@ export interface Player {
   scraping: boolean;
   /** V: scrape one tile instead of the full width. Each player keeps their own (GDD 9). */
   narrow: boolean;
-  /** Scraping is held up by a full bag; the warning is sent once. */
+  /** The bag is full and that was told once; cleared when there is room again. Scraping goes on regardless (GDD 9). */
   stuck: boolean;
   yieldAcc: number; // fractional salt carried over (GDD 9)
   /** Where the player is: the home harbour or a side island (GDD 34). Island positions are in island tiles. */
@@ -34,6 +34,8 @@ export interface Player {
   track: number;
   /** Feet were inside the dock's sale zone last tick: only stepping in from outside sells (GDD 37). */
   inDock: boolean;
+  /** Passed through the sale zone during this tick's walk; cleared by the sales step. Not worth saving. */
+  swept?: boolean;
   /** Periodic sale, personal: switched on, salt kept back, seconds to the next sale (GDD 37). */
   sell: { on: boolean; keep: number; left: number };
   /** The rake mod line this player has on, or null (GDD 38). */
@@ -150,11 +152,12 @@ export interface Derived {
 
 export type GameEvent =
   | { type: 'hit'; k: number }
-  | { type: 'break'; k: number; n: number; dropped: boolean; bonus?: number }
+  /** `boxed`: of the n, how many did not fit in the bag and went to the recovery box (GDD 9). */
+  | { type: 'break'; k: number; n: number; dropped: boolean; boxed?: number; bonus?: number }
   | { type: 'absorb'; n: number }
   | { type: 'width'; narrow: boolean; width: number }
   | { type: 'water'; k: number }
-  | { type: 'full' }
+  | { type: 'full'; pid: number }
   | { type: 'sale'; amount: number; auto: boolean; source: Source; salt?: number; brick?: number; gave?: number; pid?: number; worker?: number }
   | { type: 'firstSale' }
   | { type: 'saleTier'; tier: number }
@@ -193,4 +196,9 @@ export interface World {
   d: Derived;
   events: GameEvent[];
   dirty: boolean;
+  /**
+   * The 소금 단가 level sales use during a tick: the one from before that tick's purchases,
+   * so a sale and a purchase at the same moment settle the sale first (GDD 11). Not saved.
+   */
+  priced?: number;
 }

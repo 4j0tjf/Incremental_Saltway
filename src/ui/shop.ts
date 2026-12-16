@@ -1,12 +1,12 @@
 // The wharf shop and the field shop U (boards 39–49): four tabs, ↑↓ items, E buys (GDD 37, 38).
 
 import {
-  absorbRadius, HIT_TIME, hitInterval, PRICE, reachOf, scrapeWidth, UPGRADE_ORDER, UPGRADE_STAT, UPGRADES, upgradeCost, upgradeLock, upgradeStat,
-  yieldPerTile, type UpgradeKey,
+  absorbRadius, HIT_TIME, hitInterval, PRICE, reachOf, saltTenths, scrapeWidth, unitPrice, UPGRADE_ORDER, UPGRADE_STAT, UPGRADES,
+  upgradeCost, upgradeLock, upgradeStat, walkSpeed, yieldPerTile, type UpgradeKey,
 } from '../sim/data';
 import {
-  AREA_MAX, hireCost, KEEP_PRESETS, MOD_COST, MOD_LINES, MODS, ROLE_INFO, ROLES, roleCount, SALE_TIERS, salePeriod, sellableSalt, WORKER_MAX,
-  type ModLine, type Role,
+  AREA_MAX, hireCost, KEEP_PRESETS, MOD_COST, MOD_LINES, MODS, ROLE_INFO, ROLES, roleCount, SALE_TIERS, salePeriod, saltPay, sellableSalt,
+  WORKER_MAX, type ModLine, type Role,
 } from '../sim/market';
 import type { Command } from '../sim/step';
 import type { Player, World } from '../sim/types';
@@ -24,6 +24,8 @@ export interface DockSale {
   brick: number;
   /** Bricks handed in for the public delivery before the rest was sold. */
   gave: number;
+  /** Won per salt at the time (GDD 11: 소금 단가). */
+  unit: number;
 }
 
 export interface ShopState {
@@ -135,18 +137,22 @@ export function shopPress(w: World, st: ShopState, p: Player): ShopResult {
 // ── drawing ──
 
 const UP_ART: Record<UpgradeKey, string> = {
-  speed: 'up-speed', range: 'up-width', belt: 'up-belt', blade: 'up-blade', boots: 'up-boots', magnet: 'up-net', pole: 'up-pole', sort: 'up-sort',
+  speed: 'up-speed', range: 'up-width', belt: 'up-belt', blade: 'up-blade', boots: 'up-stride', magnet: 'up-net', pole: 'up-pole', sort: 'up-sort',
+  value: 'up-value',
 };
 const UP_DESC: Record<UpgradeKey, string> = {
   speed: '같은 시간에 소금을 더 자주 긁습니다.',
   range: '한 번에 옆 칸까지 함께 긁습니다. V로 한 칸씩 팔 수도 있어요.',
   belt: '한 번 왕복에 더 많이 나릅니다.',
   blade: '두 칸마다 소금 1개를 더 얻습니다.',
-  boots: '부두와 작업지를 더 빨리 오갑니다.',
+  boots: '강화할 때마다 초당 0.8칸씩 빨라집니다. 최대 5회 강화하면 기본 속도의 두 배로 걷습니다.',
   magnet: '멀리서 부서진 소금도 바로 짐에 들어옵니다.',
   pole: '앞쪽의 가장 가까운 소금 칸까지 닿습니다. 건물 너머는 닿지 않아요.',
   sort: '직접 깬 칸마다 소금 1개를 더 얻습니다.',
+  value: '부두·정기 판매·일꾼이 파는 소금에 적용됩니다. 소금벽돌은 기존처럼 한 장에 6원입니다.',
 };
+/** A price per salt: "2원", "2.2원" (boards 39, 54). */
+export const unitWon = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}원`;
 const art = (name: string, cls = '') => `<img class="${cls}" src="art/${name}.svg" alt="">`;
 /** One 48 × 48 frame of the salt doll sheet: column, row (stand, carry, rake, mixed, rest, sell). */
 export const ling = (col: number, row: number, size = 48) =>
@@ -191,16 +197,41 @@ function costButton(w: World, cost: number, what: string, focused: boolean) {
   return button(`${won(cost)}에 ${what}`, true, focused);
 }
 
+/** Pips for a level out of its limit: bought ones filled, the next one lit (boards 51, 53). */
+const tierLine = (limit: number, level: number) =>
+  `<div class="tierline">${Array.from({ length: limit }, (_, i) => `<i class="${i < level ? 'done' : i === level ? 'next' : ''}"></i>`).join('')}</div>`;
+
+/** 소금 단가 and 장화 show their effect as a before → after number and the full ladder of levels (boards 51, 52). */
+function ladder(w: World, k: 'value' | 'boots', lv: number, max: boolean): string {
+  const cap = UPGRADES[k].max;
+  const at = (n: number) => ({ ...w.s.upgrades, [k]: n });
+  // Examples start with nothing carried (board 51).
+  const forty = (n: number) => won(Math.floor((40 * saltTenths(n)) / 10));
+  const walk = (n: number) => `${(24 / walkSpeed(at(n))).toFixed(2)}초`;
+  const show = k === 'value' ? forty : walk;
+  const pair = max ? show(lv) : `${show(lv)} → ${show(lv + 1)}`;
+  const steps = Array.from({ length: cap + 1 }, (_, n) => {
+    const v = k === 'value' ? `${unitPrice(at(n)).toFixed(1)}원` : `${walkSpeed(at(n)).toFixed(1)}칸`;
+    return `<div class="${n === lv ? 'now' : n === lv + 1 ? 'soon' : ''}"><small>${n ? `${n}단계` : '기본'}</small><b>${v}</b></div>`;
+  }).join('');
+  return `<div class="showcase ${k === 'value' ? 'gold' : 'wind'}">${art(UP_ART[k])}<div><small>${k === 'value' ? '소금 40개 판매' : `평지 24칸 이동`}</small><b>${pair}</b></div></div>
+    <div class="steps">${steps}</div>`;
+}
+
 function upTab(w: World, st: ShopState): string {
   const { s } = w;
   const sel = st.sel;
-  let banner = '';
-  if (st.sale && (st.sale.amount || st.sale.gave)) {
+  const done = UPGRADE_ORDER.filter((k) => s.upgrades[k] >= UPGRADES[k].max).length;
+  let strip: string;
+  if (st.from === 'dock' && st.sale && (st.sale.amount || st.sale.gave)) {
+    // The dock shop right after a walk in: what it paid (board 39). Otherwise the count of finished upgrades (board 51).
     const parts: string[] = [];
-    if (st.sale.salt) parts.push(`소금 ${st.sale.salt}개 × ${PRICE.salt}원`);
+    if (st.sale.salt) parts.push(`소금 ${st.sale.salt}개 × ${unitWon(st.sale.unit)}`);
     if (st.sale.brick) parts.push(`벽돌 ${st.sale.brick}장 × ${PRICE.brick}원`);
     if (st.sale.gave) parts.push(`벽돌 ${st.sale.gave}장 공공 납품`);
-    banner = `<div class="sold"><img src="icons/coin.svg" alt=""><b>부두 판매　+${won(st.sale.amount)}</b><small>${parts.join(' · ')}</small></div>`;
+    strip = `<div class="sold"><img src="icons/coin.svg" alt=""><b>부두 판매　+${won(st.sale.amount)}</b><small>${parts.join(' · ')}</small></div>`;
+  } else {
+    strip = `<div class="sold"><img src="icons/gear.svg" alt=""><b>강화 완료　${done} / ${UPGRADE_ORDER.length}종</b><small>공용 · 항목별 횟수 제한</small></div>`;
   }
   const cards = UPGRADE_ORDER.map((k, i) => {
     const d = UPGRADES[k];
@@ -208,8 +239,10 @@ function upTab(w: World, st: ShopState): string {
     const max = lv >= d.max;
     const lock = upgradeLock(s.upgrades, k);
     const cost = upgradeCost(k, lv);
-    const sub = `${lv} / ${d.max}${lock ? ' · 잠김' : ''}`;
-    return `<div class="${i === sel ? 'on' : ''} ${max ? 'max' : ''} ${lock ? 'off' : ''}">${art(UP_ART[k])}<span><b>${d.name}</b><small>${sub}</small></span><b class="price ${max || lock ? '' : s.money < cost ? 'poor' : ''}">${max ? '최대' : won(cost)}</b></div>`;
+    const price = max ? '✓ 최대' : lock ? '잠김' : won(cost);
+    const cls = [i === sel ? 'on' : '', max ? 'max' : '', lock ? 'off' : ''].join(' ');
+    return `<div class="${cls}"><span class="name">${art(UP_ART[k])}<b>${d.name}</b></span>${tierLine(d.max, lv)}
+      <span class="foot"><small>${lv} / ${d.max}</small><b class="price ${max || lock || s.money >= cost ? '' : 'poor'}">${price}</b></span></div>`;
   }).join('');
   const k = UPGRADE_ORDER[Math.max(0, Math.min(sel, UPGRADE_ORDER.length - 1))];
   const d = UPGRADES[k];
@@ -220,15 +253,17 @@ function upTab(w: World, st: ShopState): string {
   const next = max ? lv : lv + 1;
   const now = upgradeStat(k, s.upgrades, lv);
   const change = max ? now : statChange(now, upgradeStat(k, s.upgrades, next));
-  const pic = preview(w, k, next) || art(UP_ART[k], 'big');
+  const pic = k === 'value' || k === 'boots' ? ladder(w, k, lv, max) : `<div class="art">${preview(w, k, next) || art(UP_ART[k], 'big')}</div>`;
   let btn: string;
-  if (max) btn = button(`${d.name} · 최대 단계`, false, true);
-  else if (lock) btn = button(`${lock}`, false, true);
+  // At the limit the price gives way to a finished mark and nothing can be charged (GDD 11, board 53).
+  if (max) btn = `<div class="btn capped sel">✓　최대 단계 도달</div>`;
+  else if (lock) btn = button(`${UPGRADES[d.needs!].name} 필요`, false, true);
   else btn = costButton(w, cost, '구입', true);
-  return `<div class="ups2"><div class="left">${banner}<div class="cards ${banner ? '' : 'tall'}">${cards}</div></div>
-    <div class="panel detail"><h3>${d.name}<span class="pill">${max ? '최대' : `${next}단계`}</span></h3><div class="art">${pic}</div>
+  const money = max ? kv('남은 강화 횟수', '0회') : lock ? kv('구입 후 잔액', '-') : s.money >= cost ? kv('구입 후 잔액', won(s.money - cost)) : kv('부족 금액', won(cost - s.money));
+  return `<div class="ups3"><div class="left">${strip}<div class="cards">${cards}</div></div>
+    <div class="panel detail"><h3>${d.name}　${lv} / ${d.max}<span class="pill">${max ? '강화 완료' : `${d.max - lv}회 남음`}</span></h3>${pic}
     <p>${lock ? `${lock}.` : UP_DESC[k]}</p>
-    <div class="rows">${kv(UPGRADE_STAT[k], change, 'go')}${kv('구입 후 잔액', max || lock ? '-' : s.money >= cost ? won(s.money - cost) : '-')}</div>
+    <div class="rows">${kv(UPGRADE_STAT[k], change, 'go')}${money}</div>
     ${btn}</div></div>`;
 }
 
@@ -247,12 +282,14 @@ function saleTab(w: World, st: ShopState, p: Player): string {
   const left = `<div class="panel"><h3>정기 판매<span class="pill">${tier ? `${tier} / ${SALE_TIERS.length}단계` : '미구입'}</span></h3>
     <div class="art"><i class="bell"></i></div>
     ${kv('판매 주기', change, 'go')}<div class="segs">${segs}</div>
-    <p>어디서든 내 짐의 소금을 개당 ${PRICE.salt}원에 팝니다. 부두에 들어가면 주기와 관계없이 즉시 정산합니다.</p>
+    <p>어디서든 내 짐의 소금을 개당 ${unitWon(unitPrice(s.upgrades))}에 팝니다. 부두에 들어가면 주기와 관계없이 즉시 정산합니다.</p>
     <div class="rows">${kv('구입 후 잔액', max ? '-' : s.money >= cost ? won(s.money - cost) : '-')}</div>${btn}</div>`;
   const on = tier > 0 && p.sell.on;
   const bag = p.inv.salt;
   const keep = p.sell.keep;
   const n = sellableSalt(p);
+  // Same sum as the sale itself, with the carried tenths (GDD 11).
+  const q = saltPay(s, n);
   const chips = KEEP_PRESETS.map((v) => `<span class="${keep === v ? 'on' : ''} ${it === `keep${v}` ? 'sel' : ''}">${v}개</span>`).join('');
   const custom = !KEEP_PRESETS.includes(keep);
   const typed = st.typing !== null ? `${st.typing || '0'}개_` : custom ? `${keep}개` : '직접 입력';
@@ -262,8 +299,8 @@ function saleTab(w: World, st: ShopState, p: Player): string {
     <div class="keephead"><b>남길 소금</b><small>개인 설정</small></div>
     <div class="chips">${chips}<span class="${custom ? 'on' : ''} ${it === 'keepX' ? 'sel' : ''} ${st.typing !== null ? 'typing' : ''}">${typed}</span></div>
     <div class="rows">${kv('판매 가능', `${bag} − 0 − ${keep} = ${n}개`, 'go')}</div>
-    <div class="kv hl"><span>다음 예상액</span><b>${won(on ? n * PRICE.salt : 0)}</b></div>
-    <div class="note">${left2} · 소금벽돌, 공장 창고와 회수함은 정기 판매에서 제외됩니다.</div></div>`;
+    <div class="kv hl"><span>예상액 · ${n}개 × ${unitWon(unitPrice(s.upgrades))}</span><b>${won(on ? q.amount : 0)}</b></div>
+    <div class="note">${left2} · ${on && q.carry ? `남은 ${q.carry / 10}원은 다음 판매에 합산합니다.` : '소금벽돌, 공장 창고와 회수함은 정기 판매에서 제외됩니다.'}</div></div>`;
   return `<div class="halves">${left}${right}</div>`;
 }
 

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32" shape-rendering="crispEdges">
+<title>바람을 가르는 장화</title>
+<path fill="#352037" d="M13 3h14v6h-2v5h-2v4h4v2h3v2h1v6H7v-4H5v-4h2v-4h3v-5h3V8h-2V5h2z"/>
+<path fill="#944328" d="M15 7h9v4h-2v5h-2v4h6v2h3v4H9v-3H7v-3h3v-4h3v-5h2z"/>
+<path fill="#f06b27" d="M16 10h7v1h-2v3h-1v3h-2v3h6v2h3v2H10v-4h2v-4h2v-3h2z"/>
+<path fill="#ffb443" d="M14 5h11v3H13V6h1zM18 11h3v2h-2v2h-3v-2h2zM18 20h5v2h-5zM11 24h17v1H11z"/>
+<path fill="#fff499" d="M14 5h9v1h-9zM21 20h3v1h-3z"/>
+<path fill="#1e293f" d="M1 7h3v2h4v2h5v2h4v5h-2v2h-3v2H6v-2H4v-3H3v-3H1z"/>
+<path fill="#5ba7c5" d="M3 10h2v1h3v2h5v2h2v2h-3v2H6v-3H5v-2H3z"/>
+<path fill="#fff9d7" d="M3 10h2v1h3v2h4v1H7v-1H4v-1H3zM5 15h5v1H6v1H5zM7 18h5v1H7z"/>
+<path fill="#ffbf3b" d="M13 15h4v4h-4z"/>
+<path fill="#fff9b5" d="M14 15h2v2h-2zM1 23h4v1H1zM2 26h3v1H2zM28 12h1v2h2v1h-2v2h-1v-2h-2v-1h2z"/>
+</svg>

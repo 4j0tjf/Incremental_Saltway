@@ -363,7 +363,7 @@ export class Renderer {
     // The swing follows the centre tile's progress: the rake lands as each hit completes,
     // so a faster rake swings faster and a resumed tile picks up mid-swing (GDD 24).
     let scrape = -1;
-    const targets = o.p.scraping && !o.p.stuck ? scrapeTargets(w, o.p) : [];
+    const targets = o.p.scraping ? scrapeTargets(w, o.p) : [];
     if (targets.length) {
       const d = s.dmg[targets[0].k] + this.alpha * (TICK / hitTime(s));
       scrape = d - Math.floor(d);
