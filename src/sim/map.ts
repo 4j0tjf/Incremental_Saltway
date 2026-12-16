@@ -1,3 +1,4 @@
+import { POOLS, postSolid } from './post';
 import { T, type Decor, type SimState } from './types';
 
 export const MAP_W = 64;
@@ -57,14 +58,17 @@ export function villageDecor(): Decor[] {
   add('house', 20, 2, 4, 2, 1);
   add('house', 37, 2, 3, 2, 0);
   add('house', 48, 2, 3, 2, 1);
-  ([[5, 2, 0], [13, 2, 1], [16, 3, 0], [27, 2, 1], [31, 3, 0], [34, 2, 1], [43, 3, 0], [45, 2, 1], [54, 3, 0], [57, 2, 1], [61, 3, 0]] as const)
+  // The red-roof house's mailbox stands in its fence (letter 01, board 28).
+  add('post', 11, 4, 1, 1, 0);
+  ([[13, 2, 1], [27, 2, 1], [31, 3, 0], [34, 2, 1], [43, 3, 0], [45, 2, 1], [54, 3, 0], [57, 2, 1], [61, 3, 0]] as const)
     .forEach(([x, y, v]) => add('tree', x, y, 1, 1, v));
   add('prop', 25, 3, 1, 1, PROP.garden);
   add('prop', 26, 3, 1, 1, PROP.garden);
   add('prop', 41, 3, 1, 1, PROP.garden);
   // Fences in front of the houses, with lamps in the gaps.
-  for (const [a, b] of [[6, 17], [20, 30], [36, 42], [47, 52]]) {
-    for (let x = a; x <= b; x++) add('prop', x, 4, 1, 1, x === a ? PROP.fenceL : x === b ? PROP.fenceR : PROP.fence);
+  // The fence leaves x 14–18 open: the lot where the mailbox and then the post office stand (board 34).
+  for (const [a, b] of [[6, 13], [20, 30], [36, 42], [47, 52]]) {
+    for (let x = a; x <= b; x++) if (x !== 11) add('prop', x, 4, 1, 1, x === a ? PROP.fenceL : x === b ? PROP.fenceR : PROP.fence);
   }
   for (const x of [19, 33, 45]) add('prop', x, 4, 1, 1, PROP.lamp);
   for (const x of [8, 14, 23, 28, 39, 50, 58]) add('prop', x, 5, 1, 1, PROP.flowers);
@@ -82,8 +86,8 @@ export function villageDecor(): Decor[] {
   return out;
 }
 
-/** Decor the player walks through: flowers only. */
-export const decorSolid = (o: Decor) => !(o.kind === 'prop' && o.variant === PROP.flowers);
+/** Decor the player walks through: flowers, Morae and the envelope on the ground. */
+export const decorSolid = (o: Decor) => !(o.kind === 'prop' && o.variant === PROP.flowers) && postSolid(o);
 
 export function generateMap(seed: number): Pick<SimState, 'w' | 'h' | 'tile' | 'hard' | 'dmg' | 'crack' | 'decor'> {
   const w = MAP_W;
@@ -108,6 +112,8 @@ export function generateMap(seed: number): Pick<SimState, 'w' | 'h' | 'tile' | '
     for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) set(x, y, T.Ground);
   }
   for (const [sx, sy] of SPRINGS) set(sx, sy, T.Spring);
+  // Two pools by the coast path, four salt tiles apart (letter 02).
+  for (const [px, py] of POOLS) set(px, py, T.Canal);
 
   // Hardness grows with distance from the dock (GDD 17: average 1 in the first region, some 2 and 3).
   for (let y = 0; y < h; y++) {

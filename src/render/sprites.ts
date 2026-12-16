@@ -12,7 +12,7 @@ export type Icons = Record<string, HTMLImageElement>;
 
 /** How far each kind rises above its footprint, in pixels. Machine sheets are 64 × 96: a 64 × 64 base and 32 above. */
 export const RISE: Record<string, number> = {
-  dock: 0, intake: 32, wheel: 32, press: 32, shipper: 32, buoy: 16, house: 48, tree: 64, crate: 16, prop: 0, boat: 0,
+  dock: 0, intake: 32, wheel: 32, press: 32, shipper: 32, buoy: 16, house: 48, tree: 64, crate: 16, prop: 0, boat: 0, post: 16,
 };
 
 /** Pixel sheets, rasterised once on load. */
@@ -23,6 +23,7 @@ export const ART_NAMES = [
   'unit-pump', 'unit-wheel', 'unit-press', 'unit-dock', 'unit-pump-run', 'unit-wheel-run', 'unit-press-run', 'unit-dock-run', 'platform', 'bridge',
   'world/buoy', 'flow', 'cargo', 'status', 'blocked', 'place', 'fx',
   'house-red', 'house-blue', 'house-small-red', 'house-small-blue', 'tree', 'crate', 'village', 'boat',
+  'post-box', 'post-gull', 'post-mail', 'pin',
 ];
 
 export function loadArt(base: string) {
@@ -267,7 +268,108 @@ export function decorRect(o: Decor, fx: number, fy: number): [number, number, nu
   if (o.kind === 'house') return [fx, fy + fh - 112, fw, 112];
   if (o.kind === 'tree') return [fx - 16, fy + TILE - 96, 64, 96];
   if (o.kind === 'crate') return [fx, fy - 16, TILE, 48];
+  if (o.kind === 'post') return o.variant === 2 ? [fx - 6, fy - 14, 44, 46] : [fx, fy - 16, TILE, 48];
   return [fx, fy, fw, fh];
+}
+
+/** Draw a loaded sheet whole, scaled, its bottom centre at (cx, bottom). */
+function whole(ctx: Ctx, name: string, cx: number, bottom: number, scale = 1): boolean {
+  const sheet = art[name];
+  if (!sheet) return false;
+  const w = sheet.width * scale;
+  const h = sheet.height * scale;
+  ctx.drawImage(sheet, Math.round(cx - w / 2), Math.round(bottom - h), Math.round(w), Math.round(h));
+  return true;
+}
+
+/**
+ * The post office's props (design/art/post-*.svg): mailboxes, Morae the gull courier, the wet envelope
+ * waiting on the path and the test buoy (letters 01 and 03).
+ */
+function drawPostProp(ctx: Ctx, o: Decor, fx: number, fy: number, time: number) {
+  const cx = fx + TILE / 2;
+  const bottom = fy + TILE;
+  switch (o.variant) {
+    case 0:
+    case 1:
+      if (!whole(ctx, 'post-box', cx, bottom - 2)) rect(ctx, fx + 8, fy - 4, 16, 30, '#c4363a');
+      break;
+    case 2:
+      ctx.fillStyle = 'rgba(60,20,10,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, bottom - 3, 13, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!whole(ctx, 'post-gull', cx, bottom - 2, 0.75)) rect(ctx, fx + 6, fy - 10, 20, 36, '#ffffff');
+      break;
+    case 3: {
+      // Wet and bobbing a little, with a glint so it reads from across the dock.
+      const bob = Math.round(Math.sin(time * 3) * 2);
+      if (!whole(ctx, 'post-mail', cx, bottom - 6 + bob, 0.75)) rect(ctx, fx + 6, fy + 10, 20, 14, '#fff4da');
+      if (frameAt(time, 2, 2)) rect(ctx, fx + 22, fy + 6 + bob, 3, 3, '#ffffff');
+      break;
+    }
+    default:
+      drawBuoy(ctx, fx, fy, (o.variant - 4) as Dir, time, false);
+  }
+}
+
+/** An oil barrel for letter 03: a small brown drum with two hoops. */
+export function drawBarrel(ctx: Ctx, cx: number, cy: number) {
+  rect(ctx, cx - 7, cy - 9, 14, 18, '#482418');
+  rect(ctx, cx - 6, cy - 8, 12, 16, '#a6683a');
+  rect(ctx, cx - 6, cy - 5, 12, 2, '#5c3420');
+  rect(ctx, cx - 6, cy + 3, 12, 2, '#5c3420');
+  rect(ctx, cx - 3, cy - 8, 2, 16, '#c98a52');
+}
+
+/** A folded paper boat (letters 02 and 26). */
+export function drawPaperBoat(ctx: Ctx, cx: number, cy: number, time: number) {
+  const bob = Math.round(Math.sin(time * 5) * 1.5);
+  const y = cy + bob;
+  ctx.fillStyle = '#482418';
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, y - 2);
+  ctx.lineTo(cx + 12, y - 2);
+  ctx.lineTo(cx + 7, y + 5);
+  ctx.lineTo(cx - 7, y + 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - 1, y - 13);
+  ctx.lineTo(cx + 8, y - 2);
+  ctx.lineTo(cx - 8, y - 2);
+  ctx.closePath();
+  ctx.fill();
+  rect(ctx, cx - 10, y - 1, 20, 4, '#fffbee');
+  ctx.fillStyle = '#f2ead0';
+  ctx.beginPath();
+  ctx.moveTo(cx - 1, y - 11);
+  ctx.lineTo(cx + 6, y - 2);
+  ctx.lineTo(cx - 6, y - 2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** The bridge bell on 물때섬: a brass bell on a post, swinging after a ring. */
+export function drawBell(ctx: Ctx, cx: number, bottom: number, swing: number) {
+  rect(ctx, cx - 3, bottom - 46, 6, 46, '#482418');
+  rect(ctx, cx - 2, bottom - 45, 4, 44, '#9c6b3a');
+  rect(ctx, cx - 3, bottom - 48, 20, 5, '#482418');
+  ctx.save();
+  ctx.translate(cx + 12, bottom - 43);
+  ctx.rotate(Math.sin(swing * 18) * 0.5 * Math.max(0, 1 - swing));
+  rect(ctx, -9, 2, 18, 16, '#482418');
+  rect(ctx, -7, 3, 14, 13, '#f0b83c');
+  rect(ctx, -5, 4, 4, 9, '#ffe08a');
+  rect(ctx, -11, 16, 22, 4, '#482418');
+  rect(ctx, -2, 19, 4, 4, '#482418');
+  ctx.restore();
+}
+
+/** The marker over the tracked mission's next spot, bobbing (design/art/pin.svg). */
+export function drawPin(ctx: Ctx, cx: number, bottom: number, time: number) {
+  const bob = Math.round(Math.sin(time * 4) * 3);
+  if (!whole(ctx, 'pin', cx, bottom + bob)) rect(ctx, cx - 8, bottom - 20 + bob, 16, 20, '#44d3cb');
 }
 
 export function drawDecor(ctx: Ctx, o: Decor, fx: number, fy: number, time = 0) {
@@ -292,6 +394,9 @@ export function drawDecor(ctx: Ctx, o: Decor, fx: number, fy: number, time = 0) 
       break;
     case 'boat':
       if (!cell(ctx, 'boat', frameAt(time, 2, 2), 2, 64, TILE, fx, fy)) rect(ctx, fx, fy + 8, fw, 20, '#c4563a');
+      break;
+    case 'post':
+      drawPostProp(ctx, o, fx, fy, time);
       break;
   }
 }

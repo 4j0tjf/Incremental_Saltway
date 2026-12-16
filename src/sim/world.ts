@@ -1,15 +1,16 @@
 import {
-  BUILD, buildCost, capacityOf, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
+  BUILD, buildCost, capacityOf, hitInterval, INTERACT_RANGE, ITEM_NAME, noUpgrades, PRESS_IN_CAP, PRICE, SEGMENT_MAX, SHIP_CAP, UPGRADE_ORDER, upgradeCost,
   upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
+import { newPost, normalizePost, postProps } from './post';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
 
 export const emptyInv = (): Inv => ({ salt: 0, brick: 0 });
 export const invTotal = (v: Inv) => v.salt + v.brick;
 
 export function newPlayer(id: number): Player {
-  return { id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0 };
+  return { id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0, at: 'main', track: 0 };
 }
 
 export function createState(seed = 1): SimState {
@@ -31,6 +32,7 @@ export function createState(seed = 1): SimState {
     stats: { removed: 0, removedTimes: [], delivered: 0, earned: 0, autoEarned: 0, firstPressFeed: false, firstAutoSale: false },
     goal: 0,
     power: { supply: 0, demand: 0, ratio: 1 },
+    post: newPost(),
   };
 }
 
@@ -56,6 +58,8 @@ export function createWorld(s: SimState = createState()): World {
     if (!Array.isArray(b.busyHist) || b.busyHist.length !== 60 || !Array.isArray(b.recvHist) || b.recvHist.length !== 60) Object.assign(b, freshHist(s.time));
     if (typeof b.born !== 'number') b.born = s.time;
   }
+  // Saves from before the post office start with an empty notebook (GDD 36).
+  normalizePost(s);
   // The village is fixed scenery: lay out the current one, leaving room for whatever already stands there.
   const taken = new Set<number>();
   for (const b of s.buildings) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) taken.add(y * s.w + x);
@@ -80,8 +84,21 @@ export function isWater(s: SimState, x: number, y: number) {
   return inBounds(s, x, y) && isWaterType(s.tile[idx(s, x, y)]);
 }
 
+/** Bag size: the belt upgrades, plus 5 with the post bag on (GDD 35). */
 export function capacity(s: SimState) {
-  return capacityOf(s.upgrades);
+  return capacityOf(s.upgrades) + (s.post.gear.includes('bag') ? 5 : 0);
+}
+
+/** Seconds per hit: the speed upgrade, plus 10%p with the 덧날 on (GDD 35). */
+export function hitTime(s: SimState) {
+  return hitInterval(s.upgrades, s.post.gear.includes('edge') ? 0.1 : 0);
+}
+
+/** Village scenery and the post office's props, which change with the letters. */
+export function allDecor(s: SimState) {
+  const taken = (o: { x: number; y: number; w: number; h: number }) =>
+    s.buildings.some((b) => o.x < b.x + b.w && b.x < o.x + o.w && o.y < b.y + b.h && b.y < o.y + o.h);
+  return [...s.decor, ...postProps(s).filter((o) => !taken(o))];
 }
 
 /** Rebuild everything derived from the saved state: occupancy and canal segments. */
@@ -92,7 +109,7 @@ export function rebuild(w: World) {
     d.byId.set(b.id, b);
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) d.occ[idx(s, x, y)] = b.id;
   }
-  for (const o of s.decor) {
+  for (const o of allDecor(s)) {
     if (!decorSolid(o)) continue;
     for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) d.decorBlock[idx(s, x, y)] = 1;
   }
@@ -268,6 +285,7 @@ export function goalStep(w: World, p: Player): GoalStep | null {
 
 /** What E would do right now for this player. */
 export function findInteract(w: World, p: Player): InteractTarget {
+  if (p.at !== 'main') return null;
   const space = capacity(w.s) - invTotal(p.inv);
   let best: InteractTarget = null;
   let bestD = INTERACT_RANGE;

@@ -7,20 +7,20 @@ import { buildingAt, capacity, diagnose, goalStep, intakeRate, invTotal, josa, p
 import type { BuildCursor } from '../render/renderer';
 import { CHART } from '../render/minimap';
 
-const $ = (id: string) => document.getElementById(id)!;
-const won = (n: number) => `${Math.floor(n).toLocaleString('ko-KR')}원`;
+export const $ = (id: string) => document.getElementById(id)!;
+export const won = (n: number) => `${Math.floor(n).toLocaleString('ko-KR')}원`;
 const num = (n: number) => Math.floor(n).toLocaleString('ko-KR');
-const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const cache = new Map<string, string>();
-function set(id: string, html: string, prop: 'innerHTML' | 'textContent' = 'innerHTML') {
+export function set(id: string, html: string, prop: 'innerHTML' | 'textContent' = 'innerHTML') {
   if (cache.get(id) === html) return;
   cache.set(id, html);
   $(id)[prop] = html;
 }
-const icon = (name: string, size = 28) => `<img src="icons/${name}.svg" alt="" width="${size}" height="${size}">`;
-const keycap = (k: string) => `<span class="key">${k}</span>`;
+export const icon = (name: string, size = 28) => `<img src="icons/${name}.svg" alt="" width="${size}" height="${size}">`;
+export const keycap = (k: string) => `<span class="key">${k}</span>`;
 
-export type Mode = 'login' | 'play' | 'build' | 'factory' | 'dock' | 'pause' | 'guide' | 'chart' | 'complete';
+export type Mode = 'login' | 'play' | 'build' | 'factory' | 'dock' | 'pause' | 'guide' | 'chart' | 'complete' | 'notebook' | 'isles' | 'rebuild' | 'gear';
 
 const ICON: Record<string, string> = { intake: 'pump', wheel: 'gear', press: 'press', buoy: 'buoy', shipper: 'dock', dock: 'anchor' };
 const DIR_NAME = ['↑ 북쪽', '→ 동쪽', '↓ 남쪽', '← 서쪽'];
@@ -35,7 +35,7 @@ export function factoryStatus(w: World): { cls: string; text: string } {
   return { cls: 'idle', text: '공장 대기' };
 }
 
-const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (100 * v) / max)).toFixed(1)}%"></i></div>`;
+export const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, (100 * v) / max)).toFixed(1)}%"></i></div>`;
 
 function goalHtml(w: World): string {
   const { s } = w;
@@ -98,15 +98,35 @@ const KEYS: Record<Mode, [string, string, string?][]> = {
   guide: [['Esc', '돌아가기']],
   chart: [['Tab', '해도 닫기'], ['Esc', '돌아가기']],
   complete: [['Esc', '흰부두에 머물기']],
+  notebook: [['↑↓', '편지 선택'], ['E', '추적'], ['Esc', '닫기']],
+  isles: [['방향키', '섬 선택'], ['E', '출항'], ['Tab', '본항 해도'], ['Esc', '닫기']],
+  rebuild: [['E', '장비 보기'], ['Esc', '돌아가기']],
+  gear: [['방향키', '장비 선택'], ['E', '장착'], ['Esc', '닫기']],
 };
+/** On 물때섬 there is nothing to scrape or build: move, work the gates, read, sail (board 30). */
+const ISLE_KEYS: [string, string, string?][] = [['WASD', '이동'], ['E', '수문 조작'], ['J', '우편 수첩'], ['Tab', '해도', 'chart'], ['Space', '정지']];
+
+export interface KeyContext {
+  /** The notebook is open: J joins the bar (GDD 33). */
+  notebook: boolean;
+  /** The player is on 물때섬. */
+  isle: boolean;
+  /** The 물때섬 route is open: Tab in the chart goes on to the side islands. */
+  route: boolean;
+}
 
 /** In play the bar is paper; over a window it turns dark like the boards' key guide (boards 11, 12, 18). */
 /** `width` is the V label ("넓게 3칸" / "한 칸"), or null before the range upgrade, when V does nothing. */
-export function renderKeys(mode: Mode, scraping: boolean, width: string | null) {
+export function renderKeys(mode: Mode, scraping: boolean, width: string | null, c: KeyContext) {
   const keys = $('keys');
   const dark = mode !== 'play' && mode !== 'build';
   if (keys.classList.contains('dark') !== dark) keys.classList.toggle('dark', dark);
-  const list = KEYS[mode].filter(([k]) => k !== 'V' || width).map(([k, t, ic]): [string, string, string?] => (k === 'V' ? [k, width!, ic] : [k, t, ic]));
+  let base = KEYS[mode];
+  if (mode === 'play' && c.isle) base = ISLE_KEYS;
+  else if (mode === 'play' && c.notebook) base = [...base.slice(0, 4), ['J', '수첩'], ...base.slice(4)];
+  if (mode === 'chart' && c.route) base = [['Tab', '곁섬 해도'], ['Esc', '닫기']];
+  if (mode === 'isles' && c.isle) base = [['방향키', '섬 선택'], ['E', '흰부두로 귀항'], ['Tab', '본항 해도'], ['Esc', '닫기']];
+  const list = base.filter(([k]) => k !== 'V' || width).map(([k, t, ic]): [string, string, string?] => (k === 'V' ? [k, width!, ic] : [k, t, ic]));
   set('keys', list.map(([k, t, ic]) => `<span class="${k === 'F' && scraping ? 'on' : ''}">${keycap(k)}${ic ? `<img src="icons/${ic}.svg" alt="">` : ''}${t}</span>`).join(''));
 }
 
@@ -141,7 +161,7 @@ export function notice(kind: NoticeKind, title: string, text = '', opts: { icon?
   const el = document.createElement('div');
   el.className = `notice ${kind}`;
   const ic = opts.icon ?? NOTICE_ICON[kind];
-  const src = ic === 'blocked' ? 'art/blocked.svg' : `icons/${ic}.svg`;
+  const src = ic === 'blocked' ? 'art/blocked.svg' : ic.includes('/') ? ic : `icons/${ic}.svg`;
   el.innerHTML = `<img src="${src}" alt=""><b>${esc(title)}</b><span>${esc(text)}</span>${opts.key ? keycap(opts.key) : ''}`;
   notices.push({ kind, title, text, icon: ic, key: opts.key, until: now + ms, el });
   layoutNotices();
@@ -175,7 +195,7 @@ export function clearNotices() {
   notices.length = 0;
 }
 
-export function show(id: 'sheet' | 'modal' | 'goal', on: boolean) {
+export function show(id: 'sheet' | 'modal' | 'goal' | 'side', on: boolean) {
   $(id).classList.toggle('hidden', !on);
 }
 
@@ -467,7 +487,7 @@ export function renderPause(rows: PauseRow[], sel: number, solo: boolean) {
 }
 
 const GUIDE: [string, string][] = [
-  ['WASD · 방향키', '이동'], ['F (길게)', '앞 소금층 긁기 · 떼도 진행 유지'], ['V', '한 칸 · 넓게 긁기 전환'], ['E', '상호작용 · 부두에서 하역'], ['B', '건설 열기'],
+  ['WASD · 방향키', '이동'], ['F (길게)', '앞 소금층 긁기 · 떼도 진행 유지'], ['V', '한 칸 · 넓게 긁기 전환'], ['E', '상호작용 · 부두에서 하역'], ['J', '우편 수첩 · 편지 추적'], ['B', '건설 열기'],
   ['1~5', '건설할 설비 고르기'], ['R', '부표 방향 돌리기'], ['X', '건설 중 철거'], ['Q', '공장 점검'],
   ['Tab', '해도'], ['Space', '일시정지'], ['M', '소리 켜기 · 끄기'], ['Esc', '창 닫기'],
 ];

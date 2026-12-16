@@ -1,11 +1,13 @@
 import {
-  absorbRadius, BASE_SPEED, BUILD, FLOW_GAP, FLOW_INTERVAL, FLOW_SPEED, GOAL_BRICKS, GOAL_REMOVE, hitInterval, INTAKE_CAP, INTAKE_TIME,
+  absorbRadius, BUILD, FLOW_GAP, FLOW_INTERVAL, FLOW_SPEED, GOAL_BRICKS, GOAL_REMOVE, INTAKE_CAP, INTAKE_TIME,
   PRESS_OUT_CAP, PRESS_TIME, PRICE, reachOf, scrapeWidth, SHIP_TIME, TICK, UPGRADES, upgradeCost, upgradeLock, yieldPerTile,
   type BuildKind, type Item, type UpgradeKey,
 } from './data';
+import { START } from './map';
+import { equip, isleWalkable, postInteract, postTick, sail, speedOf, track, type GearKey } from './post';
 import { DX, DY, T, type Building, type Dir, type Player, type Segment, type World } from './types';
 import {
-  accepts, bucketOf, buildingAt, canPlace, capacity, emptyInv, findInteract, freshHist, idx, inBounds, invTotal, isWaterType, outlets, rebuild,
+  accepts, bucketOf, buildingAt, canPlace, capacity, emptyInv, findInteract, freshHist, hitTime, idx, inBounds, invTotal, isWaterType, outlets, rebuild,
 } from './world';
 
 /** Every change to the world arrives as a command, so co-op can feed the same queue later (GDD 26). */
@@ -16,7 +18,12 @@ export type Command =
   | { t: 'build'; pid: number; kind: BuildKind; x: number; y: number; dir: Dir }
   | { t: 'demolish'; pid: number; x: number; y: number }
   | { t: 'buy'; pid: number; key: UpgradeKey }
-  | { t: 'width'; pid: number };
+  | { t: 'width'; pid: number }
+  /** Post office (GDD 33–36): follow a mission, E on a letter or a device, sail, change gear. */
+  | { t: 'track'; pid: number; id: number }
+  | { t: 'post'; pid: number }
+  | { t: 'sail'; pid: number; to: 'main' | 'tide' }
+  | { t: 'equip'; pid: number; key: GearKey };
 
 const FOOT_W = 0.3; // half width of the feet box
 const FOOT_H = 0.2; // half height of the feet box
@@ -40,12 +47,17 @@ export function walkable(w: World, x: number, y: number): boolean {
   return true;
 }
 
-function boxFree(w: World, x: number, y: number): boolean {
+/** Walkable where this player is: the harbour, or the island's paths and bridge. */
+export function walkFor(w: World, p: Player): (x: number, y: number) => boolean {
+  return p.at === 'tide' ? isleWalkable : (x, y) => walkable(w, x, y);
+}
+
+function boxFree(walk: (x: number, y: number) => boolean, x: number, y: number): boolean {
   const x0 = Math.floor(x - FOOT_W);
   const x1 = Math.floor(x + FOOT_W);
   const y0 = Math.floor(y - FOOT_H);
   const y1 = Math.floor(y + FOOT_H);
-  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (!walkable(w, i, j)) return false;
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (!walk(i, j)) return false;
   return true;
 }
 
@@ -71,6 +83,7 @@ export interface ScrapeTarget {
  */
 export function scrapeTargets(w: World, p: Player): ScrapeTarget[] {
   const { s } = w;
+  if (p.at !== 'main') return [];
   const fx = Math.floor(p.x);
   const fy = Math.floor(p.y);
   const dx = DX[p.face];
@@ -106,7 +119,7 @@ export function scrapeTargets(w: World, p: Player): ScrapeTarget[] {
 /** Seconds of scraping one tile still needs at the current speed (GDD 9). */
 export function timeLeft(w: World, k: number): number {
   const { s } = w;
-  return Math.max(0, s.hard[k] - s.dmg[k]) * hitInterval(s.upgrades);
+  return Math.max(0, s.hard[k] - s.dmg[k]) * hitTime(s);
 }
 
 function apply(w: World, c: Command) {
@@ -199,9 +212,11 @@ function apply(w: World, c: Command) {
         w.events.push({ type: 'error', text: `자금이 ${cost - s.money}원 모자라요.` });
         break;
       }
+      const first = Object.values(s.upgrades).every((l) => l === 0);
       s.money -= cost;
       s.upgrades[c.key] = level + 1;
       w.events.push({ type: 'bought', key: c.key, level: level + 1 });
+      if (first) w.events.push({ type: 'notebook' }); // the first upgrade opens the notebook (GDD 33)
       break;
     }
     case 'width': {
@@ -213,6 +228,18 @@ function apply(w: World, c: Command) {
       w.events.push({ type: 'width', narrow: p.narrow, width: scrapeWidth(s.upgrades, p.narrow) });
       break;
     }
+    case 'track':
+      track(p, c.id);
+      break;
+    case 'post':
+      postInteract(w, p);
+      break;
+    case 'sail':
+      sail(w, p, c.to, START);
+      break;
+    case 'equip':
+      equip(w, c.key, () => capacity(s));
+      break;
   }
 }
 
@@ -225,11 +252,12 @@ function movePlayer(w: World, p: Player, dt: number) {
       if (!(DX[p.face] === mx || DY[p.face] === my)) p.face = mx > 0 ? 1 : 3;
     } else p.face = (mx > 0 ? 1 : mx < 0 ? 3 : my > 0 ? 2 : 0) as Dir;
     const len = Math.hypot(mx, my);
-    const v = (BASE_SPEED * (1 + 0.1 * w.s.upgrades.boots) * dt) / len;
+    const v = (speedOf(w.s) * dt) / len;
     mx *= v;
     my *= v;
-    if (boxFree(w, p.x + mx, p.y)) p.x += mx;
-    if (boxFree(w, p.x, p.y + my)) p.y += my;
+    const walk = walkFor(w, p);
+    if (boxFree(walk, p.x + mx, p.y)) p.x += mx;
+    if (boxFree(walk, p.x, p.y + my)) p.y += my;
   }
 }
 
@@ -282,7 +310,7 @@ function scrape(w: World, p: Player, dt: number) {
     return;
   }
   p.stuck = false;
-  const gain = dt / hitInterval(s.upgrades);
+  const gain = dt / hitTime(s);
   const broken: ScrapeTarget[] = [];
   for (const t of targets) {
     const before = s.dmg[t.k];
@@ -334,7 +362,7 @@ function addDrop(s: World['s'], x: number, y: number, n: number) {
 /** Salt on the ground comes to any player with room whose feet are within the absorb radius. */
 function absorb(w: World, p: Player) {
   const { s } = w;
-  if (!s.drops.length) return;
+  if (!s.drops.length || p.at !== 'main') return;
   const r = absorbRadius(s.upgrades);
   let got = 0;
   for (const d of s.drops) {
@@ -564,6 +592,8 @@ export function step(w: World, commands: Command[] = []) {
     scrape(w, p, dt);
     absorb(w, p);
   }
+  postTick(w, dt);
+  if (w.dirty) rebuild(w);
   updatePower(w);
   produce(w, dt);
   emit(w);

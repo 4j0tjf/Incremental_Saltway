@@ -1,4 +1,5 @@
 import type { BuildingKind, BuildKind, Item, UpgradeKey, Upgrades } from './data';
+import type { GearKey, PostState } from './post';
 
 /** Tile types. Positions are always whole tile coordinates (principle 1). */
 export const T = { Sea: 0, Ground: 1, Salt: 2, Canal: 3, Spring: 4, Flat: 5 } as const;
@@ -26,6 +27,10 @@ export interface Player {
   /** Scraping is held up by a full bag; the warning is sent once. */
   stuck: boolean;
   yieldAcc: number; // fractional salt carried over (GDD 9)
+  /** Where the player is: the home harbour or a side island (GDD 34). Island positions are in island tiles. */
+  at: 'main' | 'tide';
+  /** The mission this player follows with markers, 0 for none. Personal, like the GDD's tracking marker (GDD 36). */
+  track: number;
 }
 
 /** Salt that broke out beyond the absorb radius and waits on that tile to be picked up. */
@@ -70,7 +75,8 @@ export interface Flow {
 }
 
 export interface Decor {
-  kind: 'house' | 'tree' | 'crate' | 'prop' | 'boat';
+  /** 'post': the post office's props (mailboxes, the envelope, the test buoy), variant from POST_PROP. */
+  kind: 'house' | 'tree' | 'crate' | 'prop' | 'boat' | 'post';
   x: number;
   y: number;
   w: number;
@@ -112,6 +118,8 @@ export interface SimState {
   stats: Stats;
   goal: number;
   power: { supply: number; demand: number; ratio: number };
+  /** Letters, side-island devices, stamps and gear (GDD 33–36). */
+  post: PostState;
 }
 
 export interface Segment {
@@ -147,7 +155,19 @@ export type GameEvent =
   | { type: 'error'; text: string }
   | { type: 'firstAuto'; text: string }
   | { type: 'goal'; index: number }
-  | { type: 'win' };
+  | { type: 'win' }
+  | { type: 'notebook' }
+  | { type: 'stamp'; id: number; count: number }
+  | { type: 'pickup' }
+  | { type: 'paperBoat'; path: [number, number][] }
+  | { type: 'buoyTurn'; dir: Dir }
+  | { type: 'barrel'; n: number }
+  | { type: 'gate'; n: number; open: boolean }
+  | { type: 'tide'; high: boolean; bell: boolean }
+  | { type: 'pan'; n: number }
+  | { type: 'boat'; launched: boolean }
+  | { type: 'sail'; pid: number; to: 'main' | 'tide' }
+  | { type: 'equip'; key: GearKey; on: boolean };
 
 export interface World {
   s: SimState;

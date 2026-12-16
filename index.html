@@ -11,7 +11,7 @@
 <div id="stage">
   <canvas id="view" aria-label="게임 화면"></canvas>
 
-  <div id="loc" class="frame row hud"><img src="icons/anchor.svg" alt="">흰부두 <span class="tag">혼자 하기</span></div>
+  <div id="loc" class="frame row hud"><img src="icons/anchor.svg" alt=""><span id="locname">흰부두</span> <span class="tag">혼자 하기</span></div>
   <div id="status" class="frame idle hud">공장 없음</div>
   <div id="res" class="frame hud">
     <div class="row">
@@ -21,7 +21,12 @@
     </div>
     <div class="sub"><span id="rate">분당 소금층 0칸</span><span id="carry">소금 0 · 벽돌 0</span></div>
   </div>
-  <div id="goal" class="frame hud"></div>
+  <div id="stamps" class="frame row hud hidden"></div>
+  <div id="tide" class="frame row hud"></div>
+  <div id="side" class="hud">
+    <div id="goal" class="frame"></div>
+    <div id="track" class="frame hidden"></div>
+  </div>
   <div id="keys" class="frame hud"></div>
   <div id="toast" aria-live="polite"></div>
   <div id="sheet" class="frame hidden"></div>

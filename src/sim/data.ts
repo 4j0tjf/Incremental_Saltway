@@ -93,8 +93,11 @@ export function upgradeLock(u: Upgrades, key: UpgradeKey): string | null {
 
 export const BASE_ABSORB = 1.5; // tiles (GDD 9)
 
-/** Seconds per point of hardness: hits per second = (1 + 0.2 × speed) ÷ 0.6 (GDD 28). */
-export const hitInterval = (u: Upgrades) => HIT_TIME / (1 + 0.2 * u.speed);
+/**
+ * Seconds per point of hardness: hits per second = (1 + 0.2 × speed + extra) ÷ 0.6 (GDD 28).
+ * `extra` is gear on top of the upgrade, such as the 덧날's +0.1 (GDD 35).
+ */
+export const hitInterval = (u: Upgrades, extra = 0) => HIT_TIME / (1 + 0.2 * u.speed + extra);
 /** Tiles hit side by side: 1 + 2 × range, or 1 in narrow mode (GDD 28). */
 export const scrapeWidth = (u: Upgrades, narrow = false) => (narrow ? 1 : 1 + 2 * u.range);
 /** How far ahead the rake looks for the nearest salt tile. */
