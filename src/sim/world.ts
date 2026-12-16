@@ -378,6 +378,26 @@ export function placeName(w: World, x: number, y: number): string {
 /** Could this building ever take the item, ignoring how full it is now? */
 const takesKind = (b: Building, item: Item) => b.kind === 'shipper' || (b.kind === 'press' && item === 'salt');
 
+/** The closest water tile to a building's middle, as a compass word and a distance in tiles (null if there is no water). */
+function nearestWater(w: World, b: Building): { dir: string; tiles: number } | null {
+  const { s } = w;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  let best: { dx: number; dy: number; d: number } | null = null;
+  for (let y = 0; y < s.h; y++) {
+    for (let x = 0; x < s.w; x++) {
+      if (!isWaterType(s.tile[y * s.w + x])) continue;
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const d = Math.hypot(dx, dy);
+      if (!best || d < best.d) best = { dx, dy, d };
+    }
+  }
+  if (!best) return null;
+  const dir = Math.abs(best.dx) >= Math.abs(best.dy) ? (best.dx > 0 ? DIR_NAME[1] : DIR_NAME[3]) : best.dy > 0 ? DIR_NAME[2] : DIR_NAME[0];
+  return { dir, tiles: Math.round(best.d) };
+}
+
 export interface Problem {
   title: string;
   text: string;
@@ -442,6 +462,18 @@ export function diagnose(w: World): Problem | null {
   for (const b of s.buildings) {
     if (b.status !== 'full') continue;
     const item: Item = b.kind === 'intake' ? 'salt' : 'brick';
+    const name = BUILD[b.kind as BuildKind].name;
+    // No water around it at all (the far spring): a buoy cannot be placed yet, so say where the nearest canal is.
+    if (adjacentWater(w, b.x, b.y, b.w, b.h) === 0) {
+      const far = nearestWater(w, b);
+      const where = far ? ` 가장 가까운 물길은 ${far.dir}쪽 약 ${far.tiles}칸 거리예요.` : '';
+      return {
+        title: '옆에 물길이 없어요',
+        text: `${name} 주변에 물이 없어서 ${josa(ITEM_NAME[item], '을', '를')} 내보낼 수 없어요.${where} 그쪽에서 여기까지 소금층을 긁어 물길을 잇고 방향 부표를 놓으세요.`,
+        mark: b.id, link: b.kind === 'intake' ? 0 : 1, item,
+        notice: { title: '물길 없음', text: `${name} 주변에 물길 잇기` },
+      };
+    }
     return {
       title: '내보낼 부표가 없어요',
       text: `${BUILD[b.kind as BuildKind].name} 옆 물길에 방향 부표를 놓아 ${josa(ITEM_NAME[item], '을', '를')} 보내세요.`,
