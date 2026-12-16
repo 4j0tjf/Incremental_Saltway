@@ -6,6 +6,12 @@
 - 화면 시안과 픽셀 아트: [`design/`](design/README.md)
 - 이 저장소의 코드는 기획서 29장 **1단계 프로토타입**(혼자 하기, 흰부두 한 구역)입니다.
 
+## 로그인과 추가 디자인
+
+[로그인 기획안](docs/Saltway_GDD.html#login) · [로그인 시안](design/boards/21-login.webp) · [첫 닉네임 입력](design/boards/22-nickname.webp) · [새 디자인 목록](design/README.md#additional)
+
+서버 PC에서 인증한 뒤 최초 한 번 닉네임을 저장하고, 이후에는 바로 게임에 들어가는 흐름입니다. 현재 프로토타입에는 인증 서비스와 추가 아트를 연결하기 전입니다.
+
 ## 실행
 
 Node 20 이상이 필요합니다.

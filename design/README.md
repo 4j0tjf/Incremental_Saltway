@@ -8,6 +8,65 @@
 
 오른쪽 염천에서 나온 소금은 부표를 따라 왼쪽으로 흐른다. 다리 옆 압축기에서 벽돌이 되고, 서쪽 부두에서 배에 실린다. 아래쪽 염전에서는 내가 갈퀴로 수로를 넓힌다. 동료가 꽂은 깃발은 다음에 팔 위치를 알려 준다.
 
+<a id="additional"></a>
+## 서버 PC 로그인과 추가 디자인
+
+[기획서 23절](../docs/Saltway_GDD.html#login) · [전체 시안 26장](review.html) · [동작 확인](motion.html) · [11~26 수정용 원본](source/extension.html)
+
+서버 PC에서 인증 후 닉네임을 처음 한 번만 받는다. **첫 로그인은 21 → 22 → 23**, **기존 계정은 21 → 23** 순서로 진행한다. 실제 계정 정보가 필요 없는 화면 시안이다. HTML은 내려받은 뒤 브라우저에서 열 수 있다.
+
+| 로그인 | 첫 닉네임 등록 |
+| --- | --- |
+| ![아이디와 비밀번호](boards/21-login.webp) | ![여울 닉네임 등록](boards/22-nickname.webp) |
+
+![게임에 들어온 여울](boards/23-arrive.webp)
+
+| 화면 | 표시 기준 |
+| --- | --- |
+| [11 · 부두 판매와 장비 강화](boards/11-wharf.webp) | 부두에서 E로 짐을 팔고 강화 단계와 가격, 구매 후 잔액을 확인한다. |
+| [12 · 흰부두 해도](boards/12-chart.webp) | 64 × 40칸 전체에서 개척한 평지와 수로, 설비, 원정대원 네 명과 목표 깃발을 찾는다. |
+| [13 · 취수기 설치](boards/13-build-pump.webp) | 염천이 밑면 안에 있어요. 소금이 2초마다 1개씩 쌓입니다. |
+| [14 · 물레 설치](boards/14-build-wheel.webp) | 물가 두 칸이 닿아 있어요. 연결된 공장에 전력을 공급합니다. |
+| [15 · 압축기 설치](boards/15-build-press.webp) | 소금 2개를 4초 동안 눌러 소금벽돌 1장을 만듭니다. |
+| [16 · 방향 부표 설치](boards/16-build-buoy.webp) | 왼쪽으로 화물을 보냅니다. 직선으로 최대 8칸까지 연결됩니다. |
+| [17 · 선적대 설치](boards/17-build-dock.webp) | 들어온 벽돌은 공공 납품을 우선하고, 남는 수량을 판매합니다. |
+| [18 · 일시정지와 설정](boards/18-pause.webp) | 혼자 할 때는 시간이 멈춘다. 협동에서는 설정을 열어도 공장이 계속 작동한다. |
+| [19 · 흰부두 개척 완료](boards/19-complete.webp) | 제거량과 납품량을 모두 달성하면 갈대만 항로가 열리고 해도 또는 현재 구역으로 이어진다. |
+| [20 · 작업 알림 세 가지](boards/20-notices.webp) | 정보·성공·경고를 아이콘과 문구로 구분한다. 실제로는 가장 중요한 한 건부터 표시한다. |
+| [21 · 로그인](boards/21-login.webp) | 서버 PC가 아이디와 비밀번호를 확인한다. 로그인 실패와 최초 접속을 구분한다. |
+| [22 · 첫 로그인 · 닉네임](boards/22-nickname.webp) | 인증된 계정에 닉네임이 없을 때만 표시한다. 서버가 저장을 확인하면 게임에 진입한다. |
+| [23 · 게임 바로 입장](boards/23-arrive.webp) | 닉네임이 등록되어 있으면 입력창을 건너뛰고 게임에 진입한다. 환영 문구는 자동으로 사라진다. |
+| [24 · 로그인 실패](boards/24-invalid.webp) | 아이디는 유지하고 비밀번호를 다시 입력한다. 어느 항목이 틀렸는지는 노출하지 않는다. |
+| [25 · 서버 PC 연결 실패](boards/25-offline.webp) | 서버가 응답하지 않으면 재연결을 안내한다. 연결 실패를 신규 계정으로 처리하지 않는다. |
+| [26 · 닉네임 중복](boards/26-taken.webp) | 저장 중 다른 사람이 같은 이름을 선점하면 해당 입력칸에서 바로 고친다. |
+
+### GitHub 디자인 요청별 픽셀 원본
+
+[지형 #1](https://github.com/4j0tjf/Incremental_Saltway/issues/1) · [마을 #2](https://github.com/4j0tjf/Incremental_Saltway/issues/2) · [운송 #3](https://github.com/4j0tjf/Incremental_Saltway/issues/3) · [동작 #4](https://github.com/4j0tjf/Incremental_Saltway/issues/4) · [화면 #5](https://github.com/4j0tjf/Incremental_Saltway/issues/5)
+
+![8fps로 반복하는 수집, 설비, 운송 동작](boards/motion.gif)
+
+모든 좌표와 크기는 실제 픽셀 단위다. 그림은 바닥 아래쪽 가운데에 맞춘다. 타일 한 칸은 32 × 32px이고 시트 안에 여백이 없다. 16종 연결은 북 1, 동 2, 남 4, 서 8의 합을 가로 4칸씩 읽는다. 균열은 이어질 방향, 물은 막힌 방향, 모래는 소금과 닿은 방향을 더한다.
+
+기존 UI용 소금과 부표는 그대로 쓴다. 이름이 겹치는 월드용 두 시트만 [art/world](art/world/) 폴더에 두었다.
+
+| 파일 | 한 칸 | 순서와 쓰임 |
+| --- | --- | --- |
+| [world/salt.svg](art/world/salt.svg) | 32 × 32 | 행별 경도 1~3, 열별 변형 4종. 좌표와 시드로 변형을 고르고 경도 3 위에 결정을 얹는다. |
+| [salt-crack.svg](art/salt-crack.svg) · [damage.svg](art/damage.svg) | 32 × 32 | 파란 균열 16종과 긁힘 3단계를 각각 겹친다. |
+| [flat.svg](art/flat.svg) · [spring.svg](art/spring.svg) | 32 × 32 | 평지 2종, 아랫줄은 북쪽 벽을 포함한다. 염천은 가로 4프레임이다. |
+| [sea.svg](art/sea.svg) · [ground.svg](art/ground.svg) | 32 × 32 | 바다는 1행 물결 4장 뒤에 해안 16종. 땅은 첫 8칸에 모래 3장과 풀 섞인 땅 5장, 다음 16칸은 이음새다. |
+| [큰 집 빨강](art/house-red.svg) · [파랑](art/house-blue.svg) · [작은 집 빨강](art/house-small-red.svg) · [파랑](art/house-small-blue.svg) | 128 또는 96 × 112 | 밑면 4 × 2 또는 3 × 2칸, 위로 48px. |
+| [tree.svg](art/tree.svg) · [crate.svg](art/crate.svg) | 64 × 96, 32 × 48 | 잎과 꽃나무 2종, 나무 상자·통·우편 상자 3종. 밑면은 한 칸이다. |
+| [village.svg](art/village.svg) · [boat.svg](art/boat.svg) | 32 × 32, 64 × 32 | 울타리 가로·세로·모서리 4개, 꽃, 덤불, 텃밭, 바위, 표지판, 등불 순서. 배는 2프레임이다. |
+| [world/buoy.svg](art/world/buoy.svg) · [flow.svg](art/flow.svg) | 32 × 48, 32 × 32 | 북·동·남·서 순서. 부표는 행당 2프레임, 흐름은 가로 4칸이다. |
+| [cargo.svg](art/cargo.svg) | 16 × 16 | 소금 2프레임, 벽돌 2프레임. |
+| [status.svg](art/status.svg) · [blocked.svg](art/blocked.svg) · [place.svg](art/place.svg) | 20 × 20, 32 × 32, 32 × 32 | 포화(줄무늬 상자), 막힘(정지 원), 전력 부족(번개). 막힌 칸에는 ×를 점멸한다. 배치 가능·불가 순서다. |
+| [갈퀴 1](art/scrape-1.svg) · [2](art/scrape-2.svg) · [3](art/scrape-3.svg) · [4](art/scrape-4.svg) · [뗏목](art/raft.svg) | 32 × 48, 48 × 24 | 앞·뒤·왼쪽·오른쪽 각 4프레임. 세 번째에 갈퀴가 땅에 닿는다. 뗏목은 발아래 2프레임이다. |
+| [물레](art/unit-wheel-run.svg) · [취수기](art/unit-pump-run.svg) · [선적대](art/unit-dock-run.svg) · [압축기](art/unit-press-run.svg) | 64 × 96 | 가로 4프레임, 초당 8프레임. 정지 시 첫 장을 유지한다. |
+| [fx.svg](art/fx.svg) | 8 × 8, 32 × 32 | 위에서 y=0 소금 파편 4종, y=8 물보라 4장, y=40 먼지 4장. |
+| [canals-run.svg](art/canals-run.svg) | 32 × 32 | 128 × 128인 수로 연결 시트 4장을 가로로 이어 놓았다. 프레임마다 x에 128px을 더한다. |
+
 ## 수로 개척
 
 ![경도 3인 칸을 세 번 긁어 물길을 잇는 장면](boards/channel.gif)
@@ -69,12 +128,12 @@
 
 ## 파일 구성
 
-- [boards](boards/)에 기본 화면 7장, 상세 화면 3장과 물길 전환 GIF를 담았다. 04는 설치할 칸이 잘 보이도록 2배 확대했다.
+- [boards](boards/)에 시안 26장과 GIF 2편를 담았다. 04와 13~17은 설치할 칸이 잘 보이도록 2배 확대했다.
 - [art](art/)에 흰부두 배경, 캐릭터 4종, 도구와 설비 등 아이콘 22종을 담았다. 마을과 염전은 한 장의 3/4 시점 배경이다. 설비, 잔교, 결정과 수로, 인물은 개별 레이어로 배치했다.
 - 폴더 구조를 유지한 채 [source/screens.html](source/screens.html)을 브라우저에서 열면 열 개 화면을 세로로 볼 수 있다. 문구와 배치는 HTML에서, 색과 크기는 [screens.css](source/screens.css)에서 편집한다.
 - 한글 글꼴은 [갈무리11](https://github.com/quiple/galmuri) 보통체와 굵은체를 사용했다. [SIL Open Font License 1.1](source/Galmuri-LICENSE.txt)
 
-[GitHub 기획서 23·24·26절](https://github.com/4j0tjf/Incremental_Saltway/blob/88f384bce76e2e38e685ad84c4e67fa36464250f/docs/Saltway_GDD.html)을 기준으로 한 검토용 시안이다. 게임에 연결된 화면은 아니며 마을 전체 타일셋은 포함하지 않는다. 조작 키는 화면 안내 예시이며 수량과 가격은 각 장면을 설명하기 위한 값이다.
+[기획서 23~26절](../docs/Saltway_GDD.html#s23)을 기준으로 만든 시안이다. 조작 키는 화면 안내 예시이며 수량과 가격은 각 장면을 설명하기 위한 값이다.
 
 ### 픽셀 원본
 
