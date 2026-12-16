@@ -50,6 +50,21 @@ npm install
 
 계정 명령은 `add`, `passwd`(비밀번호 바꾸기), `nick-reset`(닉네임 다시 고르게 하기), `remove`, `list`입니다. 계정은 `server/data/accounts.json`에 scrypt 해시로만 저장되며 저장소에는 올라가지 않습니다. `PORT`, `HOST`, `SALTWAY_DATA`(계정 파일), `SALTWAY_DIST`(빌드 폴더) 환경 변수로 바꿀 수 있습니다.
 
+### 새 버전 배포하기 (서버 PC, Windows)
+
+`dist/` 폴더는 GitHub에 올라가지 않는 빌드 결과라서, `git pull`만 하면 소스는 바뀌어도 게임 화면은 그대로입니다. 반드시 다시 빌드해야 합니다. 관리자 권한 PowerShell에서 한 줄입니다.
+
+```powershell
+cd C:\Development\Incremental_Saltway; .\scripts\deploy.ps1
+```
+
+스크립트는 `git pull --ff-only` → `npm ci` → `npm run build` → `Restart-Service SaltwayWeb` 순서로 실행하고, 중간에 하나라도 실패하면 멈춥니다. 끝나면 배포한 브랜치와 커밋을 보여 주니 원하는 버전인지 확인하세요. 직접 하려면 같은 네 가지를 차례로 입력하면 됩니다.
+
+- 기본 브랜치는 `claude/confident-turing-y18l61`입니다(`main`은 없음). 다른 브랜치가 체크아웃돼 있으면 그 브랜치의 내용이 배포됩니다.
+- 계정(`server/data/`)은 저장소에 올라가지 않아서 배포해도 그대로 남습니다.
+- `NODE_ENV=production`이 설정된 PC에서는 `npm ci`가 빌드 도구(typescript, vite)를 설치하지 않아 빌드가 실패합니다. 이 경우 `npm ci --include=dev`로 바꾸세요.
+- 접속한 브라우저에서 옛 화면이 보이면 Ctrl+F5로 새로고침합니다.
+
 ### 개발
 
 터미널 두 개에서 각각 실행합니다. 개발 서버가 `/api` 요청을 8080의 서버 PC로 넘깁니다.
