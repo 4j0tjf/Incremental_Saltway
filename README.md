@@ -257,7 +257,7 @@ npm run dev
 
 서버 쪽은 `server/ws.mjs`(RFC 6455를 직접 구현한 WebSocket, 의존성 없음), `server/rooms.mjs`(자리·코드·유예 규칙), `server/relay.mjs`(중계와 권한)이고, 클라이언트는 `src/net/{coop,patch,commands}.ts`와 `src/ui/coop.ts`입니다. WebSocket은 로그인 세션 쿠키와 닉네임을 확인하고, 같은 주소가 아닌 Origin은 거절합니다. 배포할 때는 HTTPS 뒤에 두어 WSS로 쓰세요.
 
-아직 없는 것(02 이후 또는 보완 요청): 도중 합류 중 이동 화물의 같은 틱 기록, G 신호와 원정대 패널(보드 68의 도움 환류·함께 채집), 방장 재접속 복원과 이관, 지출 승인(보드 73~75·81·82)과 구매 장부, 협동 저장 3중 사본(IndexedDB), 왕복 150ms 조건의 측정. 결과 기록은 [docs/requests/results/01-prototype.md](docs/requests/results/01-prototype.md)에 있습니다.
+아직 없는 것(02 이후 또는 보완 요청): 도중 합류 중 이동 화물의 같은 틱 기록, G 신호와 원정대 패널(보드 68의 도움 환류·함께 채집), 방장 재접속 복원과 이관, 지출 승인(보드 73~75·81·82)과 구매 장부, 협동 저장 3중 사본(IndexedDB), 왕복 150ms 조건의 측정. 결과 기록은 [docs/requests/results/01-prototype.md](docs/requests/results/01-prototype.md)에, 기획안의 헛점과 디자인 누락은 이슈 #9~#16에 있습니다.
 
 ## 코드 구조
 
