@@ -13,6 +13,7 @@ function draw(id,remember=false){
  if(!pages.has(n))return
  if(remember&&active!==n)stack.push(active)
  if(n===74)draft=limit
+ if(n===197&&active!==197)two.reset()
  active=n
  const scene=pages.get(n)
  sceneRoot.innerHTML=scene.render()
@@ -24,9 +25,10 @@ function draw(id,remember=false){
 }
 window.draw=draw
 function jump(to){
+ if(pairAction(to))return
  if(to==='join'){
   const code=$('code').value.trim().toUpperCase()
-  to=code==='TIDE24'?68:code==='FULL04'?67:66
+  to=code==='TIDE24'?195:code==='FULL04'?67:66
  }
  if(String(to).startsWith('legacy')){
   legacy=+to.slice(6)
@@ -75,7 +77,10 @@ document.addEventListener('keydown',e=>{
  const k=e.key.length===1?e.key.toUpperCase():e.key
  const b=[...sceneRoot.querySelectorAll('[data-key]')].find(b=>b.dataset.key===k)
  if(b){e.preventDefault();b.click()}
- else if(k==='Enter'||k==='E')sceneRoot.querySelector('.act button')?.click()
+ else if(k==='Enter'||k==='E'){
+  const primary=sceneRoot.querySelector('.twobottom button:last-child,.act button')
+  primary?.click()
+ }
  else if(k==='C')draw(63,true)
  else if(k==='Q')draw(102,true)
 })

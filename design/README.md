@@ -2,13 +2,19 @@
 
 **2D 3/4 탑다운 · 1인 및 2~4인 협동 · 키보드 조작**
 
-## 전체 디자인 · 170장
+## 전체 디자인 · 217장
+
+[다음 개발 요청](../docs/requests/01-prototype.md) · [두 화면의 첫 거래](atlas.html#197) · [항해 수첩 161~193](deck.html#161)
+
+![여울과 보리의 첫 거래](boards/199-atlas.webp)
+
+먼저 194~207번으로 협동 입장부터 종료까지 확인한다. 197번은 움직일 인물과 점선, 198~202번은 개인 짐과 공동 자금의 변화를 나란히 보여 준다. 161~193번의 추가 기획은 비교용이며 [검토 결과](../docs/review/Saltway-v11-review.html)를 함께 본다.
 
 [주제별 화면 목록과 점검 결과](ATLAS.md) · [전체 갤러리](review.html) · [협동부터 재항해까지 조작](atlas.html) · [통합 GDD](../docs/Saltway_GDD.html#s23)
 
 ![보리와 여울이 한 칸을 함께 긁는 장면](boards/69-atlas.webp)
 
-저장소를 내려받은 뒤 폴더 구조를 유지하고 `design/atlas.html`을 연다. 63~160번은 서로 다른 진행 상황을 오가는 화면 시안이다. 마우스로 버튼을 누르거나 E로 진행하고 Esc로 돌아간다. ←와 →로 번호 순서대로 넘긴다. 개발 현황은 GDD 40장에서 확인한다.
+저장소를 내려받은 뒤 폴더 구조를 유지하고 `design/atlas.html`을 연다. 63~160번과 194~207번은 서로 다른 진행 상황을 오가는 화면 시안이다. 마우스로 버튼을 누르거나 E로 진행하고 Esc로 돌아간다. ←와 →로 번호 순서대로 넘긴다. 개발 현황은 GDD 40장에서 확인한다.
 
 ## 일꾼 자동 작업과 마우스 상점 · 화면 55~62
 
@@ -38,7 +44,7 @@
 
 ## 소금 단가와 장화 · 화면 51~54
 
-[상점 열기](market.html?board=51) · [전체 화면 170장](review.html#s51) · [기획서 11절](../docs/Saltway_GDD.html#value) · [소금 단가 아이콘](art/up-value.svg) · [장화 아이콘](art/up-stride.svg)
+[상점 열기](market.html?board=51) · [전체 화면 217장](review.html#s51) · [기획서 11절](../docs/Saltway_GDD.html#value) · [소금 단가 아이콘](art/up-value.svg) · [장화 아이콘](art/up-stride.svg)
 
 ![소금 단가 구매 전후와 기본 강화 아홉 항목의 진행도](boards/51-value.webp)
 
@@ -55,7 +61,7 @@
 
 ## 현장 상점과 방향 부표 · 화면 38~50
 
-[조작 시안](market.html) · [전체 화면 170장](review.html#s38) · [기획서 37절](../docs/Saltway_GDD.html#s37) · [갈퀴 개조 38절](../docs/Saltway_GDD.html#s38) · [화면 구성](source/market.css) · [동작과 예시 데이터](source/market.js)
+[조작 시안](market.html) · [전체 화면 217장](review.html#s38) · [기획서 37절](../docs/Saltway_GDD.html#s37) · [갈퀴 개조 38절](../docs/Saltway_GDD.html#s38) · [화면 구성](source/market.css) · [동작과 예시 데이터](source/market.js)
 
 ![염전 노예 탭의 소금 인형 고용과 역할 배정](boards/42-hire.webp)
 
@@ -95,7 +101,7 @@
 
 ## 첫 강화와 채집 · 화면 10장
 
-[첫 강화 #6](https://github.com/4j0tjf/Incremental_Saltway/issues/6) · [픽셀 시트 #7](https://github.com/4j0tjf/Incremental_Saltway/issues/7) · [수정용 원본](source/harvest.html) · [동작 미리 보기](motion.html) · [전체 시안 170장](review.html)
+[첫 강화 #6](https://github.com/4j0tjf/Incremental_Saltway/issues/6) · [픽셀 시트 #7](https://github.com/4j0tjf/Incremental_Saltway/issues/7) · [수정용 원본](source/harvest.html) · [동작 미리 보기](motion.html) · [전체 시안 217장](review.html)
 
 ![강화 9종과 공동 자금, 네 명의 위치](boards/27A-dock.webp)
 
@@ -194,7 +200,7 @@ if (pixels) ctx.drawImage(gauge, 32 + inset, row * 32, pixels, 32, x + inset, y,
 <a id="additional"></a>
 ## 서버 PC 로그인과 추가 디자인
 
-[기획서 23절](../docs/Saltway_GDD.html#login) · [전체 시안 170장](review.html) · [동작 확인](motion.html) · [11~26 수정용 원본](source/extension.html)
+[기획서 23절](../docs/Saltway_GDD.html#login) · [전체 시안 217장](review.html) · [동작 확인](motion.html) · [11~26 수정용 원본](source/extension.html)
 
 서버 PC에서 인증 후 닉네임을 처음 한 번만 받는다. **첫 로그인은 21 → 22 → 23**, **기존 계정은 21 → 23** 순서로 진행한다. 실제 계정 정보가 필요 없는 화면 시안이다. HTML은 내려받은 뒤 브라우저에서 열 수 있다.
 
@@ -311,7 +317,7 @@ if (pixels) ctx.drawImage(gauge, 32 + inset, row * 32, pixels, 32, x + inset, y,
 
 ## 파일 구성
 
-- [boards](boards/)에 시안 170장, GIF 2편과 상점 시연 영상을 담았다. 04와 13~17은 설치할 칸이 잘 보이도록 2배 확대했다.
+- [boards](boards/)에 시안 217장, GIF 2편과 상점 시연 영상을 담았다. 04와 13~17은 설치할 칸이 잘 보이도록 2배 확대했다.
 - [art](art/)에 흰부두 배경, 캐릭터 4종, 도구와 설비 등의 픽셀 원본을 담았다. 마을과 염전은 한 장의 3/4 시점 배경이다. 설비, 잔교, 결정과 수로, 인물은 개별 레이어로 배치했다.
 - 폴더 구조를 유지한 채 [source/screens.html](source/screens.html)을 브라우저에서 열면 열 개 화면을 세로로 볼 수 있다. 문구와 배치는 HTML에서, 색과 크기는 [screens.css](source/screens.css)에서 편집한다.
 - 한글 글꼴은 [갈무리11](https://github.com/quiple/galmuri) 보통체와 굵은체를 사용했다. [SIL Open Font License 1.1](source/Galmuri-LICENSE.txt)

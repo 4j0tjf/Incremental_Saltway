@@ -1,0 +1,81 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>소금길 | 추가 기획 v1.1 검토</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ea;color:#163838;font:16px/1.78 "Noto Sans CJK KR","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}main,header{max-width:1080px;margin:auto;padding:30px 5%}header{color:#fff4ce;background:#0c4749;border-bottom:8px solid #e3a941;padding-block:46px}h1{font-size:clamp(30px,5vw,46px);margin:12px 0}h2{font-size:25px;border-bottom:2px solid #227c73;padding-bottom:8px;margin:40px 0 15px}h3{margin:24px 0 5px;color:#165b58}p{margin:9px 0 16px}a{color:#0e6a65}nav{display:flex;flex-wrap:wrap;gap:20px}strong{color:#a14013}b{font-weight:750}small{font-size:14px}header small{color:#94ddcb}.pan,.note{padding:18px;border-radius:9px;margin:14px 0;background:white;border:1px solid #cddbd2}.note{background:#ffedbf;border:0;border-left:5px solid #e5a339}table{width:100%;border-collapse:collapse;font-size:15px;margin:12px 0 22px}td,th{padding:10px;border-bottom:1px solid #c3d1c8;text-align:left;vertical-align:top}th{background:#18504f;color:white}td:first-child{font-weight:700;min-width:90px}tr:nth-child(2n){background:#eaf0e9}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}output{color:#0d645b;font-size:23px;font-weight:750;display:block}.pan label{display:block;font-weight:700}input{width:100%;accent-color:#0e746a}select{font:inherit;border:1px solid #82a099;padding:6px;border-radius:5px}.scroll{overflow:auto}li{margin:7px 0}section{break-inside:avoid}code{color:#7c3c25}footer{border-top:2px solid #227c73;margin-top:25px;padding:18px 0;font-size:14px}button{font:inherit;background:#176863;color:white;border:none;border-radius:5px;padding:5px 14px;cursor:pointer}@media print{body{font-size:11pt;background:white}nav,button{display:none}h2,h3{break-after:avoid}tr,.pan{break-inside:avoid}}@media(max-width:600px){td,th{padding:7px;font-size:14px}nav{gap:10px}h2{font-size:22px}}
+</style><header><small>SALTWAY　 /　추가 기획 v1.1　 /　검토본</small><h1>공장으로 넘어갈 이유</h1>첫 판매의 속도를 지키면서 영구 생산의 가치를 높이고, 두 사람이 같은 염전을 운영할 수 있게 한다.</header>
+<main><nav><a href="#design">시안</a><a href="#eco">일꾼·공장</a><a href="#time">진행표</a><a href="#ports">항구 검산</a><a href="#system">규칙·협동</a><a href="#road">개발 순서</a></nav>
+<h2 id="design">01　디자인과 검토의 경계</h2>
+<p>첨부안은 af4f7dc 시점의 PDF를 참조한다. 이번 비교 기준은 <a href="https://github.com/4j0tjf/Incremental_Saltway/tree/a5111256b37a37fe6e692ffb992b4c7c04fdb7eb">a511125의 통합 GDD 40개 장과 170장</a>이다. 새 화면 161~193은 별도 검토본이다. 게임 코드와 기존 가격표는 유지했다.</p>
+<table><tr><th>판정</th><th>우선 처리할 내용</th></tr>
+<tr><td>반영 권장</td><td>R1만 3초, 납품 우선, 부지와 해역 구분, H 평면 보기, 첫 30분 설비 9개, 연구·재고·생산 통계 보강.</td></tr>
+<tr><td>시험 권장</td><td>벽돌 10원과 일꾼 가격, 10초 채취는 각각 시험한다. 일꾼이 맡긴 소금을 현장에서 정산할 수 있어야 초반 왕복이 늘지 않는다.</td></tr>
+<tr><td>수정 필요</td><td>두 번째 생산선 건설 시점, 무풍 전력, Z8 수입량과 준설 전력, 연구 해금 의존성을 먼저 수정한다.</td></tr>
+<tr><td>보류 권장</td><td>멀티플레이 후순위 전환, 본항 4개로 정식 출시, 영구 ID 변경은 보류한다. 기존 계정 저장은 로컬과 분리한다.</td></tr></table>
+<p><b>새 시안 읽기</b>　161~173은 연구·통합 재고·장비·통계·해도·도감이다. 174~184는 운송·준설·계약·강화·설비·저장, 185~188은 전력과 세 생산선, 189~193은 로컬 진입·일꾼 인계·평면 보기·현장 과급 비교다. 수치, 위치와 장착 결과는 장면별 예시다. 기존 품목 기준가를 표시하고 추가안은 따로 비교한다.</p>
+<h2 id="eco">02　일꾼과 공장을 같은 기준으로 비교하기</h2>
+<p>일꾼 가격은 고용 직전 보유 수 n으로 <b>⌈15 × 1.35ⁿ⌉</b>을 하나씩 더한다. 첨부 본문의 누적액은 정확하다. 앞쪽 Python 주석의 144원·816원·17,326원은 삭제한다. 20명 고용 비용은 현행 580원의 약 29.8배다.</p>
+<div class="pan" id="calc"><div class="cols">
+<label>일꾼 <span id="head"></span>명<input id="count" type="range" min="1" max="20" value="10"></label>
+<label>소금 단가 <span id="unit"></span>원<input id="price" type="range" min="20" max="28" step="2" value="20"></label>
+<label>실작업률 <span id="upt"></span>%<input id="duty" type="range" min="10" max="100" value="100" step="5"></label></div>
+<div class="cols"><div>누적 고용비<output id="cost"></output></div><div>소금 가치 / 분<output id="val"></output></div><div>전체 회수 시간<output id="all"></output></div><div>마지막 1명 회수<output id="last"></output></div></div>
+<p id="land"></p><small>경도 1, 10초당 1개, 보너스 없음. 수거와 이동을 포함한 실작업률을 바꿀 수 있다. 실제 정산 전에는 현금 수입이 없다. 다음 계산은 수확량을 모두 판매할 수 있을 때의 상한이다.</small></div>
+<p>5명은 151원, 10명은 823원, 15명은 3,828원, 20명은 17,292원이다. 20번째 한 명의 가격은 4,492원이고 기본 단가에서 혼자 374분 20초를 일해야 회수한다. <strong>20명이 72분 동안 일하려면 경도 1 소금층이 8,646칸 필요하다.</strong> Z1 필수 구역 1,200칸만 맡기면 10분 만에 끝나고 생산 가치는 2,400원이다. 바닥 수거, 다음 항구 이동과 외곽 지형은 별도다.</p>
+<p>직접 선별까지 끝낸 플레이어는 한 칸에 평균 2.5개를 받는다. 일꾼이 먼저 캐면 1개만 얻는다. 초반 추천 역할은 먼저 바닥 수거, 이후 일반층 채집이다. 직접 채취할 구역은 보존 표시를 지원한다. 희귀층과 유적은 연구 전부터 건너뛴다.</p>
+<div class="note"><b>권장 인계 규칙</b>　정기 판매 해금 시 일꾼 전용 위탁함을 연다. 위탁분은 군도 단위로 한 번만 정산한다. 개인 짐·창고·회수함과 구별하며 부두 입장 시에도 팔 수 있다. 생산 연동을 원하면 창고로 전환한다. 현행 37장의 정기 판매는 개인 짐만 대상으로 하므로 이 규칙을 별도로 넣지 않으면 제안한 창고 적재가 현금으로 이어지지 않는다. 190번과 193번을 비교한다.</div>
+<h3>공공 납품이 끝나기 전에는 판매 수입이 없다</h3>
+<div class="pan"><div class="cols"><label>생산선 <select id="lines"><option value="1">1개</option><option value="2">2개</option></select></label><label>벽돌 기준가 <select id="brick"><option>10</option><option>8</option><option>6</option></select>원</label><label>공장 가동률 <span id="eff"></span>%<input id="work" type="range" min="40" max="100" step="5" value="100"></label></div>
+<div class="cols"><div>벽돌 / 분<output id="prod"></output></div><div>매출 / 분<output id="gross"></output></div><div>60장 납품 포함 회수<output id="pay"></output></div><div>직판 대비 추가 가치 / 분<output id="delta"></output></div></div><small>공장비 5,100원 또는 7,500원. 원료, 전력과 운송을 충족하고 다른 수요는 없다고 가정한다. 직판 비교는 같은 소금량을 위에서 선택한 단가로 팔 수 있을 때의 값이다. 건설·운송 초기 지연과 직판에 드는 시간은 제외한다.</small></div>
+<p>기본 단가 2원, 가동률 100%, 벽돌 10원일 때 첫 라인은 매출 기준 34분, 납품 포함 38분이다. 두 라인은 25분, 납품 포함 27분이다. 취수기 1대가 공급하는 소금은 분당 30개다. R1을 4초에서 3초로 바꿔도 장기 생산은 분당 15장으로 같고, 정지 후 쌓인 재고를 해소하는 능력이 개선된다. 점검 +25%도 원료 제한일 때는 효과가 없다.</p>
+<h3>45개 제조법의 기준가 대조</h3>
+<p>R1 10원 → R31 56원 → R38 200원 → R41 950원의 연쇄 산술은 맞다. 원가 대비 증가율은 각 150%·40%·25%·25%다. 소금 최대 단가에서는 R1이 78.6%다. 매출 대비 이익률은 R1 기준 60% 또는 44%이므로 용어를 구분한다. 관측지용 R6·R28·R43을 제외한 42개 모두 원료 기준가보다 산출가가 높다. 설비비·전력·점유 시간은 포함하지 않았다. R29는 44원으로 담수 48원어치를 만드는 처리량 우선 제조법이다.</p>
+<h2 id="time">03　첫 1시간과 장기 예산</h2>
+<p><b>첫 5분.</b> 15원으로 올리면 0분 25초에는 5원이 남고 2분의 소금 선별 100원 구입에 5원이 모자란다. 2분 20초까지 225개를 팔아 450원을 벌면서 455원을 쓸 수 없다. 기존 2,825개 경로를 유지하려면 일꾼 고용을 2분 20초 이후로 옮기고 5분 전 다음 정산에서 고용한다. 대안은 0분 25초 첫 고용에만 5원 지원금을 주고 30분 잔액을 1,300원으로 고치는 것이다.</p>
+<p><b>30분.</b> 고용을 늦추면 6,850원 − 5,555원 = 1,295원과 설비 9개가 맞는다. 10~30분의 취수 600개는 매분 장치에서 직접 꺼내야 한다. 30칸 한도로 수거가 늦으면 생산도 멎는다. 이 경로는 왕복 없는 자동 진행으로 쓰지 않는다.</p>
+<p><b>1시간.</b> 기본 두 라인은 초당 5원이 한도다. 초당 6원에는 소금 72개/분과 처리량 72개/분 이상이 필요하다. 염막 2단계면 두 취수기가 합계 74.4개/분을 공급한다. 두 압축기는 강화 없이도 합계 80개/분을 받는다. 염막 비용만 6,000원이고 증설비 2,400원을 더하면 8,400원이다. 창고와 분배기까지 사면 10,600원으로 제안 지출 9,453원을 넘는다. 5단계 압착축 하나는 분당 70개가 한계다.</p>
+<div class="note"><b>재현 가능한 비교 경로</b>　30분 잔액 1,295원에서 시작한다. 30~40분은 1라인, 40~60분은 2라인, 가동률 85%, 직접 판매 초당 1.5원을 가정한다. 40분까지 127장 중 60장 납품, 67장 판매와 직접 수입 900원을 합치면 2,865원이다. 2,400원 증설 후 465원이 남는다. 다음 20분 510장 판매와 직접 수입 1,800원을 더하면 7,365원이다. 전체 구간 매출은 8,470원, 평균 4.71원/초다. 선적대가 남은 벽돌을 전부 팔고 다른 지출은 없을 때의 예시다. 85%에서 납품은 약 34분 42초에 끝난다.</div>
+<h3>첨부안 수식 재현　/　실측과 구별</h3>
+<p>정격 × 가동률 × 판매율 + 직접 수입을 구간 내내 적용하고, 매출의 90%를 반올림해 지출했다. 첫 구간 5.835원/초와 최종 잔액이 재현된다. 건설 시간이나 지역 잠금이 없는 목표 예산이다. 출시 전에는 재료·전력·건설 완료·실제 출항과 판매 이벤트로 교차 검증한다.</p><div class="scroll"><table><tr><th>경과</th><th>원/초</th><th>구간 매출</th><th>지출</th><th>잔액</th></tr><tr><td>1시간</td><td>5.835</td><td>10,503.0</td><td>9,453</td><td>2,345</td></tr><tr><td>3시간</td><td>12.74</td><td>91,728.0</td><td>82,555</td><td>11,518</td></tr><tr><td>5시간</td><td>25.76</td><td>185,472.0</td><td>166,925</td><td>30,065</td></tr><tr><td>10시간</td><td>50.52</td><td>909,360.0</td><td>818,424</td><td>121,001</td></tr><tr><td>20시간</td><td>99.36</td><td>3,576,960.0</td><td>3,219,264</td><td>478,697</td></tr><tr><td>30시간</td><td>179.28</td><td>6,454,080.0</td><td>5,808,672</td><td>1,124,105</td></tr><tr><td>50시간</td><td>295.4</td><td>21,268,800.0</td><td>19,141,920</td><td>3,250,985</td></tr><tr><td>100시간</td><td>495.8</td><td>89,244,000.0</td><td>80,319,600</td><td>12,175,385</td></tr></table></div>
+
+<h2 id="ports">04　세 공장의 배치와 전력</h2>
+<table><tr><th>지역</th><th>수정이 필요한 지점과 대안</th></tr>
+<tr><td>Z1 흰부두</td><td>7,500원은 창고와 분배기를 뺀 14개 설비 기준이다. 도식처럼 둘 다 두면 9,700원, 16개다. 도식의 두 번째 취수기가 분기 전 원료선으로 연결되지 않는다. 두 취수기와 압축기를 1대씩 짝짓고 두 제품선을 선적대에 연결한다. 부표 8개는 예산 가정이며 실제 염천 좌표로 검증한다.</td></tr>
+<tr><td>Z4 유목항</td><td>그림에 빠진 용광로 1대와 풍차 1대를 추가한다. 철판 분당 7.5장에 철 15개, 톱니 7.5개에 철 7.5개, 합계 22.5개다. 용광로 3대 정격 30개라 75% 가동이 맞다. 철광 분당 45개와 목재 15개가 필요하다. 풍차가 같이 멎으면 물레를 한 번만 차감해 (50−10)×30 = 1,200 kJ를 저장해야 한다. 2대는 25초만 유지한다. 3대로 늘리거나 물레를 한 대 더 설치한다.</td></tr>
+<tr><td>Z8 편지바다</td><td>R41 한 개에는 제어기 1, 합금판 2, 제방재 2, 방염재 1, 펌프 1, 필터 1, 전지 1이 필요하다. 도식에서 제방재와 방염재 수입이 빠졌다. 80% 가동 시 분당 7.2개 생산에 7종 부품을 합쳐 수문핵당 9개가 필요하다. 처리량은 시간당 3,888개로 64.8개/분이다. 우편선에는 별도로 선체 1개와 신호기 1개도 필요하다. 물량을 품목별로 선예약하고 편도 거리별 왕복 시간을 검증한다.</td></tr></table>
+<div class="pan"><h3>무풍 시간 실험</h3><div class="cols"><label>공정 <select id="zone"><option value="4">유목항</option><option value="8">편지바다</option></select></label><label>무풍 <span id="seconds"></span>초 / 120초<input id="wind" type="range" min="0" max="60" value="30"></label><label>편지바다 동시 준설 <span id="ships"></span>대<input id="dig" type="range" min="0" max="16" value="16"></label></div>
+<div class="cols"><div>현재 평균 발전 / 부하<output id="load"></output></div><div>무풍 예비량<output id="reserve"></output></div><div>필요한 축전소 합계<output id="cells"></output></div><div>필요한 풍차 합계<output id="mills"></output></div></div><p id="power"></p><small>제안서의 정격 부하와 120초 동시 무풍을 가정했다. 물레는 Z4 1대, Z8 6대로 고정한다. 축전소당 500 kJ, 충방전 손실과 방전 출력 제한을 제외한 하한이다. 평균 발전이 모자라면 축전소를 늘려도 장기 가동할 수 없다.</small></div>
+<p>편지바다는 본선 230 kW만으로도 무풍에 (230−60)×30 = 5,100 kJ, 즉 축전소 11대가 필요하다. 준설소 16대를 같은 망에서 병행하면 부하 310 kW, 평균 발전 240 kW로 70 kW가 모자란다. 물레 6대라면 풍차 12대와 축전소 15대가 최소 구성이다. 2,401개에 약 5시간 34분, 96,000칸에 6시간 15분이라는 산수는 맞지만 38시간 엔딩은 무정전·원료 확보·동시 진행을 전제로 한다. 200 kW 재항해에서는 생산과 준설을 나누거나 설비 수를 줄이는 해법을 제공한다.</p>
+<h3>운송과 지역 제약</h3>
+<ul><li>정기선 100개, 인접 45초는 왕복 90초, 분당 66.7개가 상한이다. Z1~Z8은 왕복 270초로 분당 22.2개다. 정시는 선박이 부두에 있을 때만 발동하고 빈 배 출항은 생략한다. 도착지는 항해 중 예약량까지 포함해 재고 하한을 계산한다. E4 혼적 4종과 E5 왕복 화물, E6 우회는 기존 연구 효과와 대응표가 필요하다. F5 혼잡 우회와 역할이 겹치므로 경로 선정은 F5, 우선 통과는 E6으로 구분한다.</li>
+<li>화물칸 최대 400개와 부두 출력 200개가 충돌한다. 200개 단위로 부분 하역하고 남은 양만 선내 보존한다. 우회는 30초 뒤 예비 부두 확보 후 시작한다. 필수 공공 납품 → 지정 계약 → 일반 판매로 중복 지급을 막고 납품 전 판매 분기는 별도 선적대의 목적지를 명시한다.</li>
+<li>준설 전용 모드는 기본 꺼짐, 첫 폐기 때 수량과 동의를 표시한다. 기존 재고는 유지한다. 연구 전부터 희귀층을 보호하고 A5는 추가 지정 보호에 쓴다. Z1~Z3에도 경도 5 암초가 나오면 필수 경로를 막지 않는다.</li>
+<li>Z2에서 발판을 체험하게 하려면 현행 Z3 해금을 조정하거나 늪 밖 보행로를 보장한다. Z3의 16.7% 감소는 역류 중 정지할 때만 맞다. 실제 후진은 재이송분이 발생한다. Z4는 18~26칸 구간마다 8칸 제한을 검사한다. Z5의 안개를 Z6 연구 없이 풀 수 있어야 한다. Z6은 분출 예고와 안전한 귀환 지점이 필요하다. Z7은 교차 순간에만 감속하고 양방향 대기 시 우선순위를 부여한다.</li></ul>
+<h2 id="system">05　규칙 통합과 협동</h2>
+<table><tr><th>분야</th><th>검토 결과</th></tr>
+<tr><td>기존 시안</td><td>40칸, 기본 강화 9종 가격과 배치, 개인·공동 자금, 진입 판매는 최신 170장에 반영됐다. 12번 64×40은 프로토타입 지도다. 96²~320² 해역과 24²~96² 건설 허용 부지는 별도 필드로 둔다. 기본 9종 1.4배, 나머지 원화 45종 1.5배, R21 밧줄 1개는 현재 HTML에 이미 있다. PDF 수식은 지수 L 대신 pow(1.4, L)처럼 읽을 수 있는 대체 표기를 둔다.</td></tr>
+<tr><td>표기·연구</td><td>진행 저장의 I1~I6 ID는 유지하고 화면만 T1~T6으로 표시한다. 첨부안의 ‘D5 앞당김’과 ‘D4로 교체’는 서로 다르다. R29가 Z4라면 D3 다음 D4 필터법을 Z4, D5 원가표를 Z5로 옮기고 비용·시간·기존 해금 이관을 기술 이름 기준으로 검증한다. 분산 건설에 필요한 R20 필터와 증류기 사용 가능 여부도 확인한다.</td></tr>
+<tr><td>경제와 성장</td><td>R1만 3초로 시험하고 R12·R31은 4초 유지한다. 1호기와 2호기를 나눠 폭·시간·가격 효과를 측정한다. 첫 구매는 기존 30장의 신규 10명 중 8명 이상 30초 내를 유지한다. 같은 집단의 중앙값 45초는 이보다 느슨하다. 첫 1분에 속도·정기 판매·범위를 모두 구입할 수 있는지도 함께 본다.</td></tr>
+<tr><td>직접 조작</td><td>설비 앞 E 짧게 누르기는 열기, 1초 유지는 점검으로 나눈다. 길게 누른 뒤 손을 뗄 때 상점이나 인벤토리가 열리지 않게 한다. 같은 설비의 재사용 시간은 모든 플레이어가 공유한다. +25%를 60초, 시작부터 180초 주기로 유지하면 평균 상한은 +8.33%다. 원료·전력·출구가 한계면 예상 추가 생산 0을 먼저 보여 준다. H만 기본으로 두면 Alt의 브라우저 단축키 충돌을 피할 수 있다.</td></tr>
+<tr><td>저장과 접속</td><td>오프라인 1인은 선택 가능하되 서버 PC가 게임 파일도 제공한다. 최초 로드와 오프라인 재실행을 구분하여 실행 파일 캐시나 로컬 배포본을 준비한다. 게스트·계정·군도 ID별로 분리하며 개인 군도에서 협동방을 열 때 원본을 보존한다. 서버 PC 인증과 첫 닉네임은 온라인에서 유지한다. 다른 PC에 저장을 가져올 때 출처와 계정 일치, 보상 지급 ID, 최근 정상본 3개를 검증한다.</td></tr>
+<tr><td>공동 구매</td><td>현재 자금 20원의 30%는 6원이라 처음부터 10원 구매마다 요청이 생긴다. 초안 기본 문턱을 max(100원, 현재 잔액의 30% 올림)으로 시험하고 방장이 조정할 수 있게 한다. 구매 묶음의 총액을 기준으로 판정하고 승인 시 가격·잔액·한도를 재검사한다. 같은 칸 보상은 한 번만 지급하고 중복 명령도 한 번만 처리한다.</td></tr>
+<tr><td>계약과 유물</td><td>유물은 8항구 × 3종으로 24종이 맞다. 물때 시계와 유리 해도 등 기존 효과를 유지하고 같은 효과의 가산 상한·쿨타임·개인 또는 군도 적용 범위를 정한다. 제약 계약은 세 종류의 틀만 있다. 실제 24건에는 목표 품목, 수량, 정격, 합격 조건, 사본 초기 재고, 보상 ID가 필요하다. 기존 ‘작은 공장’ 업적 20개와 새 목표 200개를 분리한다. 구호 계약은 지급액을 확정한 뒤 넣는다.</td></tr>
+<tr><td>성능 검증</td><td>100ms Worker 분리는 권장한다. 방장 탭이 동결되거나 기기가 절전되면 Worker도 멈출 수 있다. 재개 시 기준 틱·명령 순서·스냅샷을 대조하고 장시간 정지는 방장 대기 규칙으로 처리한다. SharedArrayBuffer는 교차 출처 격리가 필요하다. 기본 전송은 Transferable로 시험한다. 렌더 p95 8ms 또는 1,500회는 원인 조사 기준으로 두고 실제 프레임 지연·메모리·배치 효과를 비교한 뒤 렌더러를 결정한다.</td></tr></table>
+<h2 id="road">06　개발 순서와 승인 기준</h2>
+<ol><li><b>협동 P0 유지.</b> 서버 PC에서 두 계정이 같은 방에 접속해 이동·채집·판매·구매를 함께 한다. 마지막 강화 중복 결제, 30초 이탈 복구, 탭 비활성화를 먼저 시험한다. MVP에서 2인 1시간·4인 30분 재고 차이 0과 저장 복원 20회 일치를 확인한다.</li>
+<li><b>첫 1시간 경제 실험.</b> 첫 구매와 정기 판매는 유지하고 일꾼 자동 판매·위탁 판매·창고 적재를 비교한다. 왕복 횟수, 일꾼 유휴율, 첫 공장 설치 시각, 납품 시작과 첫 유상 판매 시각을 각각 기록한다. 같은 맵과 입력으로 R1 4초·3초, 가격 6·8·10원을 분리 비교한다.</li>
+<li><b>중반의 작동 경로.</b> 재고 → 연구 → 운송 → 진단 → 조치까지 한 항구에서 완주한다. R29 선행 조건, 부분 하역·포화, 역류·무풍을 시험한다. 400설비와 700개 동적 객체에서 먼저 측정하고 1,600설비도 장기 검증한다.</li>
+<li><b>후반 범위.</b> 첨부 일정 합산은 4 + 6~8 + 8~10 + 8~12 = 26~34주다. 앞의 24~32주와 일치하지 않는다. 원안의 예비 20%를 동일 적용하면 약 31~41주다. 4항구는 내부 테스트 범위로 삼고 기존 8항구 ID와 완주 조건을 유지한다. 유목항을 빼고 편지바다를 Z4에 넣으면 목재·구리·합금·전력·선착장·최종 연구가 끊긴다. 16개 건물과 24개 제조법의 실제 목록과 대체 원료부터 확정해야 4항구 완주를 약속할 수 있다.</li></ol>
+<p>레퍼런스 분석은 기존 2장의 네 작품을 유지하고 공식 소개와 설계 가설을 구분한다. 첨부안의 세 작품만으로 교체하면 No Asteroids가 빠진다. 7장에는 5~10초부터 30시간 이후까지 행동과 선택을 넣되 10~30시간 첫 장거리 무역 구간을 보충한다. 19장에는 38시간 이후의 유물·계약 목표와 실측 전 가정을 유지한다. 37~40장을 부록으로 옮기더라도 기존 링크와 버전별 구현 현황은 유지한다.</p>
+<footer><b>검토 근거</b>　사용자 첨부 v1.1의 수치·예시 코드와 <a href="https://github.com/4j0tjf/Incremental_Saltway/blob/a5111256b37a37fe6e692ffb992b4c7c04fdb7eb/docs/Saltway_GDD.html">GDD 8~18, 22~30, 32, 35, 37~40장</a>, <a href="https://github.com/4j0tjf/Incremental_Saltway/blob/a5111256b37a37fe6e692ffb992b4c7c04fdb7eb/src/sim/data.ts">구현 수치</a>를 대조했다. #8은 우측 염천 생산과 운송을 분리해서 재확인한다. 게임에서 실제 100시간을 진행한 결과가 아니다. 제안 수치는 실험 전이며 외부 게임의 공식 설명은 이번에 별도 재검증하지 않았다.</footer></main>
+<script>
+const el=id=>document.getElementById(id),n=id=>Number(el(id).value),set=(id,x)=>el(id).textContent=x,f=(x,p=1)=>x.toLocaleString('ko-KR',{maximumFractionDigits:p})
+function calc(){
+ let k=n('count'),u=n('price')/10,d=n('duty')/100,a=Array.from({length:k},(_,i)=>Math.ceil(15*1.35**i)),cost=a.reduce((a,b)=>a+b,0),value=6*k*u*d
+ set('head',k);set('unit',u);set('upt',n('duty'));set('cost',f(cost)+'원');set('val',f(value)+'원');set('all',f(cost/value,2)+'분');set('last',f(a.at(-1)*k/value,2)+'분')
+ set('land','고용비를 회수하려면 최소 '+f(Math.ceil(cost/u))+'칸을 캐야 합니다. 흰부두 필수 구역 1,200칸을 전부 맡기면 '+f(1200*u)+'원어치입니다.')
+ const l=n('lines'),r=n('brick'),v=n('work')/100,prod=l*15*v,gross=prod*r
+ set('eff',n('work'));set('prod',f(prod,2)+'장');set('gross',f(gross,2)+'원');set('pay',f((l===1?5100:7500)/gross+60/prod,2)+'분');set('delta',f(gross-2*prod*u,2)+'원')
+ const z=n('zone')===8,sec=n('wind'),dig=z?n('dig'):0,need=z?230+5*dig:50,base=z?60:10,avg=base+(z?8:2)*30*(120-sec)/120,save=(need-base)*sec
+ el('dig').disabled=!z;set('seconds',sec);set('ships',dig);set('load',f(avg)+' / '+need+' kW');set('reserve',f(save)+' kJ');set('cells',Math.ceil(save/500)+'대');set('mills',Math.ceil((need-base)*4/(120-sec))+'대')
+ set('power',(avg>=need?'평균 발전량은 충분합니다.':'평균 발전이 '+f(need-avg)+' kW 부족합니다.')+' 기존 축전소 '+(z?4:2)+'대로 무풍 '+f((z?2000:1000)/(need-base))+'초를 견딥니다.')
+}
+document.oninput=calc;calc()
+</script></html>

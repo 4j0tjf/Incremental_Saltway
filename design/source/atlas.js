@@ -42,21 +42,21 @@ const groupHUD=()=>hudTop('협동 4 / 4','1,496')
 const rail=(...items)=>box(items.map(([k,t,s])=>`<div>${pic(k,50,56)}<b>${t}</b>${s}</div>`).join('<i>→</i>'),'rail')
 chapter('협동')
 page(63,'군도 선택',()=>modal('chart','원정대 · 군도 선택','개인 진행 저장됨',
- row('house-red','내 군도','흰부두 · 혼자 하기','이어하기',86)+row('flag','협동 군도 만들기','새 원정대의 방장이 됩니다.','2~4인',64,true)+row('post-mail','초대 코드로 참가','친구의 군도에 내 캐릭터로 참가합니다.','코드 입력',65)+info('내 군도의 돈과 짐은 그대로 남습니다. 협동 군도는 방장 기기에 저장됩니다.')+act(go('협동 군도 만들기',64),btn('코드로 참가',65,'alt'))))
+ row('house-red','내 군도','흰부두 · 혼자 하기','이어하기',86)+row('flag','협동 군도 만들기','새 원정대의 방장이 됩니다.','2~4인',64,true)+row('post-mail','초대 코드로 참가','친구의 군도에 내 캐릭터로 참가합니다.','코드 입력',65)+info('내 군도의 돈과 짐은 그대로 남습니다. 협동 군도는 방장 기기에 저장됩니다.')+act(go('협동 군도 만들기',64),btn('코드로 참가',65,'alt'),btn('저장 실패 예시',194,'alt'))))
 page(64,'방 만들기 · 초대장',()=>modal('post-mail','여울의 군도','방장 1 / 4',party(1)+note('친구에게 아래 초대 코드를 알려 주세요. 친구가 로그인한 뒤 원정대에서 참가할 수 있어요.')+box('TIDE24','seal')+act(go('친구 화면에서 입력',65),btn('군도 선택',63,'alt'))))
 for(const [n,t,err,code] of [[65,'초대 코드 입력','','TIDE24'],[66,'초대 코드 오류','이 코드를 쓰는 군도가 없어요. 방장에게 다시 확인해 주세요.','TIDE42'],[67,'참가 인원 초과','이미 4명이 접속 중입니다. 빈자리가 생기면 다시 시도하세요.','FULL04']]){
  page(n,t,()=>modal('post-mail','협동 군도 참가',err?'참가 실패':'참가자 · 보리',hero('player-2','방장이 보낸 코드를 입력하세요.','군도를 옮기기 전에 내 진행을 저장했습니다.')+
  box(`<input aria-label="초대 코드" id="code" value="${code}" maxlength="6" spellcheck="false" autocomplete="off">`,'seal')+note(err?'<b class="red">'+err+'</b>':'영문과 숫자 여섯 자리　·　예시 코드 TIDE24')+
  act(go(err?'다시 시도':'참가하기','join'),btn('내 군도로',86,'alt'))+(!err?act(btn('코드 오류 보기',66,'alt'),btn('정원 초과 보기',67,'alt')):''),'compact',err?'warn':''))
 }
-page(68,'두 명 접속',()=>field()+actor(1,576,655,'여울')+actor(2,735,655,'보리')+hudTop('협동 2 / 4','0','0 / 40')+banner('보리 님이 원정대에 합류했어요.','player-2')+side('flag','원정대','2 / 4',hero('player-1','여울 · 방장','염전에서 수로 개척')+hero('player-2','보리','흰부두 도착')+info('초대 코드　 TIDE24')+act(go('함께 채집',69))+act(btn('도중 합류',71,'alt')))+foot(['WASD','이동'],['F','채집'],['C','원정대'],['G','신호']))
+page(68,'두 명 접속',()=>field()+actor(1,576,655,'여울')+actor(2,735,655,'보리')+hudTop('협동 2 / 4','0','0 / 40')+banner('보리 님이 원정대에 합류했어요.','player-2')+side('flag','원정대','2 / 4',hero('player-1','여울 · 방장','염전에서 수로 개척')+hero('player-2','보리','흰부두 도착')+info('초대 코드　 TIDE24')+act(go('두 화면 비교',197))+act(btn('함께 채집',69,'alt'),btn('도중 합류',71,'alt')))+foot(['WASD','이동'],['F','채집'],['C','원정대'],['G','신호']))
 const progress=(x,y,n)=>`<div class="mini" style="width:158px;left:${x}px;top:${y}px">${bar('소금층',n+'%',n)}</div>`
 for(const n of [69,70]){
  const done=n===70
  page(n,done?'공동 완파 · 한 번만 지급':'동료가 이어서 긁기',()=>field(false)+hudTop('협동 2 / 4','0',done?'1 / 40':'0 / 40')+
  `<div style="position:absolute;left:134px;top:497px;width:${done?544:480}px;height:69px;background:url(art/sea.svg) repeat;border-top:6px solid #a16445;border-bottom:4px solid #e8ba8a"></div>`+
  actor(1,646,485,'여울')+actor(2,647,671,'보리')+aim(614,500,64,62,done?'ok':'')+(done?prop('salt',648,544,47)+banner('새 수로 1칸　·　팀 수확 소금 +1','wave'):prop('crystals',646,558,55)+progress(347,384,50)+tagAt(852,517,key('F')+' 이어서 긁기'))+
- side(done?'wave':'rake',done?'수로 연결':'같이 긁는 칸','경도 1',bar('두 사람의 진행도',done?'100%':'50%',done?100:50)+line('여울','0.30초')+line('보리',done?'0.30초':'대기')+note(done?'동시에 긁어도 이 칸에서 나온 소금은 한 번만 지급됩니다.':'여울이 놓은 갈퀴 자국이 남아 있어요. 보리가 남은 절반을 마칠 수 있습니다.')+act(go(done?'원정대 열기':'보리가 마저 긁기',done?71:70)))+foot(['F','긁기'],['C','원정대'],['G','신호']))
+ side(done?'wave':'rake',done?'수로 연결':'같이 긁는 칸','경도 1',bar('두 사람의 진행도',done?'100%':'50%',done?100:50)+line('여울','0.30초')+line('보리',done?'0.30초':'대기')+note(done?'동시에 긁어도 이 칸에서 나온 소금은 한 번만 지급됩니다.':'여울이 놓은 갈퀴 자국이 남아 있어요. 보리가 남은 절반을 마칠 수 있습니다.')+act(go(done?'원정대 열기':'보리가 마저 긁기',done?71:70),done?btn('부두로',198,'alt'):''))+foot(['F','긁기'],['C','원정대'],['G','신호']))
 }
 page(71,'도중 합류와 원정대',()=>friends()+groupHUD()+banner('노을 · 솔 합류　 /　 운송 중인 소금 6개 동기화 완료','flow')+side('flag','원정대','4 / 4',nameList.map((n,i)=>line((i+1)+'　'+n+(i?'':' · 방장'),['수로 개척','취수기 점검','압축소','선적대'][i])).join('')+info('솔　·　다리 동쪽에 물길을 내 주세요.')+act(go('신호 확인',72))+act(btn('구매 기록',73,'alt','U'),btn('연결 상태',77,'alt'))+act(btn('군도 선택',63,'alt','Tab')))+foot(['C','원정대'],['G','신호'],['Esc','닫기']))
 page(72,'신호 위치 확인',()=>friends()+groupHUD()+prop('flag',862,597,77)+aim(828,564,69,49)+tagAt(859,473,'솔　·　여기부터 파요')+side('pin','다리 동쪽','요청 1',hero('player-4','솔의 신호','남쪽 염전 · 수로 개척')+note('황금색 깃발까지 이동한 뒤 F를 길게 누르세요.')+act(go('구매 기록 보기',73)),'low')+foot(['G','신호 보내기'],['C','원정대']))

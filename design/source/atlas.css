@@ -8,3 +8,28 @@
 .still header,.still footer{display:none}.still #view{box-shadow:none;margin:0}
 .boat{width:96px;height:96px;background:url(../art/boat.svg) left top/384px 96px;image-rendering:pixelated}
 .ghost{opacity:.68}.machines,.branches{display:grid;gap:8px;grid-template-columns:repeat(7,1fr)}.machine,.branch{border:2px solid #894525;background:#f6cb83;color:#492617;border-radius:6px;padding:1px}.machine:hover,.branch:hover,.chosen{background:#ffb53e;box-shadow:inset 0 0 0 3px #ffefad}.branches{grid-template-columns:repeat(3,1fr);gap:12px}.branch{padding:14px 8px;font-weight:bold}.branch small,.dots{display:block;font-size:16px;margin-top:5px}.dots{letter-spacing:5px;color:#185a57}.seaChart{height:430px;background:#186978 radial-gradient(#59abac80 2px,transparent 2px) 0 0/22px 22px;position:relative;border:5px solid #703a23;border-radius:8px;box-shadow:inset 0 0 0 3px #efd186;overflow:hidden}.islandPin{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;background:none;border:0}.islandPin img{filter:drop-shadow(0 6px 0 #104156)}.islandPin span{background:#ffdc8a;padding:3px 11px;font-size:17px;border:3px solid #563025;border-radius:5px;font-weight:bold;white-space:nowrap}.islandPin:hover span{background:#f9ae43}
+/* Synchronized view comparison, boards 197–202 */
+.duo{position:absolute;inset:28px 38px 34px;display:flex;flex-direction:column;justify-content:space-between;color:#ffeab2}
+.twotitle,.twobottom,.identity,.money,.twobottom>div{display:flex;align-items:center;gap:14px}
+.twotitle,.twobottom{background:#103f41f5;border:3px solid #4c2a1b;box-shadow:inset 0 0 0 2px #e0a150,0 5px #40271d;padding:14px 24px;border-radius:9px}
+.twotitle b{font-size:28px}.twotitle span:last-child,.identity span:last-child{margin-left:auto}
+.twoview{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.coopview{padding:20px 22px;color:#4c2618;min-width:0}
+.identity{font-size:23px}.identity span:last-child{font-size:18px;font-weight:bold}
+.money{background:#fff6ce;border:2px solid #a56634;border-radius:5px;padding:10px 16px;margin:12px 0;font-size:19px}
+.money i{flex:1}.money b{color:#175d51}
+.coast{height:322px;position:relative;overflow:hidden;border:3px solid #69452a;border-radius:6px;background:url(../art/white-wharf.png) center center/100% 117%}
+.coast.west{background-size:180% auto;background-position:left 44%}
+.coast .sprite{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:6px}
+.coast .sprite.local img{outline:3px dashed #fffbd3;outline-offset:4px;filter:drop-shadow(0 2px 2px #5b2c17)}
+.coast .sprite.local{padding-bottom:2px}
+.dig{position:absolute;left:319px;top:216px;border:4px dashed #8d461c;background:#fff3ae}
+.shared{position:absolute;top:18px;left:247px;width:202px;padding:4px 13px;background:#fff1bf;border:3px solid #562718;border-radius:7px}
+.shared .meterlabel{font-size:15px;margin:0 0 3px}
+.coast .pier{position:absolute;left:106px;top:124px;width:156px;height:156px;border:5px dashed #fed44e;background:#faa53062;box-shadow:0 0 0 2px #774021;display:grid;align-items:end;text-align:center;font-weight:bold;padding:5px;color:#603014}
+.coast .sign{position:absolute;left:288px;bottom:3px;padding:5px 15px;background:#125849;color:#fff1b9;border:3px solid #472b1e;border-radius:5px}
+.coast.shop{background:#fff1c5;padding:14px 24px;display:flex;flex-direction:column;justify-content:space-evenly}
+.coast.shop .hero{border-bottom:3px double #bc783d;padding:0 0 16px}
+.coast.shop .line{font-size:20px}
+.check{font-size:18px;padding:14px 0 2px;text-align:center;font-weight:bold}
+.twobottom{justify-content:space-between}.twobottom p{max-width:660px;font-size:18px}.twobottom .btn{font-size:17px}

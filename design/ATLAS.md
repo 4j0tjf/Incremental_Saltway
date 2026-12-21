@@ -1,6 +1,6 @@
-# 소금길 디자인 · 170장
+# 소금길 디자인 · 217장
 
-기존 72장 중 52장을 수정했고 이어지는 98장을 추가했다. 아래 번호를 누르면 해당 시안을 원본 크기로 볼 수 있다.
+기존 170장에 항해 수첩과 추가안 비교 33장, 협동 연결과 거래 14장을 더했다. 아래 번호를 누르면 해당 시안을 원본 크기로 볼 수 있다.
 
 | [협동 초대](boards/64-atlas.webp) | [우측 염천 진단](boards/99-atlas.webp) |
 | --- | --- |
@@ -8,12 +8,28 @@
 | [갈대만 직조 라인](boards/157-atlas.webp) | [여덟 항구 해도](boards/140-atlas.webp) |
 | ![천 생산](boards/157-atlas.webp) | ![항구 해도](boards/140-atlas.webp) |
 
+## 다음 구현 · 두 명의 첫 거래
+
+[개발 요청서](../docs/requests/01-prototype.md) · [협동 화면](atlas.html#197) · [인수 시험](../docs/requests/acceptance.md)
+
+| [197 이동과 채집](boards/197-atlas.webp) | [199 부두 진입](boards/199-atlas.webp) |
+| --- | --- |
+| ![두 시점](boards/197-atlas.webp) | ![같은 금액](boards/199-atlas.webp) |
+| [200 각각의 요청](boards/200-atlas.webp) | [202 거래 후](boards/202-atlas.webp) |
+| ![승인 대기](boards/200-atlas.webp) | ![개인별 비축](boards/202-atlas.webp) |
+
+1. 63번에서 방 만들기 → 초대 코드 입력 → 195번 동기화 → 68번 두 명 접속을 거친다. 오류와 재시도는 194·196번에서 본다.
+2. 197번에서 두 화면의 점선이 서로 다른 사람을 가리킨다. WASD로 이동을 비교한다. X는 조작할 사람을 바꾸는 시안용 키다. F를 두 번 누르면 0.3초씩 이어서 긁은 결과를 본다. 게임에서는 F를 직접 길게 누른다.
+3. 198번부터 각자 5개씩 모은 예다. E로 진입 후 상태를 보고 U로 상점을 연 뒤 두 번의 확정 결과를 비교한다. 실제 게임은 부두에 들어가는 순간 자동 판매된다.
+4. 203~207번은 참가자의 자발적 퇴장, 방장의 종료와 저장 실패, 개인 군도 복귀, 방 재개방을 구분한다. 창고 예시는 창고가 열린 군도 기준이다.
+
 ## 화면을 따라가는 방법
 
 저장소를 내려받고 폴더를 유지한 채 브라우저에서 연다.
 
 - [review.html](review.html)에서 번호나 제목으로 전체 시안을 검색한다.
-- [atlas.html](atlas.html)에서 63~160번을 조작한다. E로 진행하고 Esc로 이전 장면으로 돌아간다. ←와 →는 번호 순서로 이동한다. 초대 코드 `TIDE24`는 참가 성공, `FULL04`는 정원 초과다. 다른 코드는 오류를 표시한다.
+- [atlas.html](atlas.html)에서 63~160번과 194~207번을 조작한다. E로 진행하고 Esc로 이전 장면으로 돌아간다. ←와 →는 번호 순서로 이동한다. 초대 코드 `TIDE24`는 참가 성공, `FULL04`는 정원 초과다. 다른 코드는 오류를 표시한다.
+- [deck.html](deck.html)에서 161~193번을 확인한다. T 연구, I 재고, P 장비, Y 통계, Tab 해도, K 도감, H 평면 보기다. [비교안](../docs/review/Saltway-v11-review.html)의 가격·일꾼 인계·준설·오프라인 진입은 검토 후보이며 단계별 요청서에서 적용 여부를 구분했다.
 - [market.html](market.html)에서는 마우스로 상점과 일꾼을, [post.html](post.html)에서는 등대 우편국을 확인한다. [motion.html](motion.html)에는 캐릭터와 설비의 동작이 있다.
 
 [통합 GDD](../docs/Saltway_GDD.html#s40)의 40장에서 실제 구현 범위를 확인할 수 있다. 협동과 후반 항구는 설계 화면이다. 압축기는 현재 빌드의 4초에서 39장의 3초로 단축했을 때를 그렸다. 추가 건설 설비 7종은 첫 6개 제조법을 기준으로 선정했다.
@@ -100,6 +116,24 @@
 
 [150 철거 완료](boards/150-atlas.webp) · [151 설계도 보관함](boards/151-atlas.webp) · [152 범위 붙여넣기](boards/152-atlas.webp) · [153 직전 작업 취소](boards/153-atlas.webp) · [154 정상본 복구 완료](boards/154-atlas.webp) · [155 기술 계열과 잠금](boards/155-atlas.webp) · [156 연구 진행](boards/156-atlas.webp) · [157 천 생산 경로](boards/157-atlas.webp) · [158 연구 선행 조건](boards/158-atlas.webp) · [159 유산 구입 결과](boards/159-atlas.webp) · [160 두 번째 항해](boards/160-atlas.webp)
 
+### 항해 수첩
+
+[161 연구 9계열](boards/161-deck.webp) · [162 최종 연구 잠금](boards/162-deck.webp) · [163 통합 재고 53종](boards/163-deck.webp) · [164 철판 비축과 사용처](boards/164-deck.webp) · [165 장비와 유물 교체](boards/165-deck.webp) · [166 작업대 밖에서 열람](boards/166-deck.webp) · [167 전 항구 수지와 부하](boards/167-deck.webp) · [168 병목 위치 추적](boards/168-deck.webp) · [169 군도와 네 곁섬](boards/169-deck.webp) · [170 항구 수출입 비교](boards/170-deck.webp) · [171 업적 보상](boards/171-deck.webp) · [172 유물 24종과 단서](boards/172-deck.webp) · [173 봉인 편지 8통](boards/173-deck.webp)
+
+### 운송과 운영
+
+[174 선착장 정기 운송](boards/174-deck.webp) · [175 도착지 포화와 우회](boards/175-deck.webp) · [176 준설 구역과 보호](boards/176-deck.webp) · [177 출고 포화와 처리 방식](boards/177-deck.webp) · [178 상업 계약 납품](boards/178-deck.webp) · [179 제약 계약 사본](boards/179-deck.webp) · [180 단계별 일괄 구매](boards/180-deck.webp) · [181 설비 도감 27종](boards/181-deck.webp) · [182 조선대와 수문핵](boards/182-deck.webp) · [183 계정별 저장 이동](boards/183-deck.webp) · [184 다른 계정의 저장](boards/184-deck.webp)
+
+### 생산선과 비교안
+
+[185 유목항 전력과 예비량](boards/185-deck.webp) · [186 소금벽돌 생산선](boards/186-deck.webp) · [187 마지막 조선망](boards/187-deck.webp) · [188 유목항 펌프 생산선](boards/188-deck.webp) · [189 로컬과 협동 분리](boards/189-deck.webp) · [190 부두와 일꾼 인계](boards/190-deck.webp) · [191 공장 평면 보기](boards/191-deck.webp) · [192 현장 점검과 과급](boards/192-deck.webp) · [193 현장 위탁 판매 비교](boards/193-deck.webp)
+
+### 두 명의 첫 거래
+
+[194 군도 전환 전 저장 실패](boards/194-atlas.webp) · [195 방장에게 지도 받기](boards/195-atlas.webp) · [196 참가 지연과 다시 받기](boards/196-atlas.webp) · [197 두 시점 · 이동과 채집](boards/197-atlas.webp) · [198 두 시점 · 부두 진입 전](boards/198-atlas.webp) · [199 두 시점 · 자동 정산](boards/199-atlas.webp) · [200 두 시점 · 결제 대기](boards/200-atlas.webp) · [201 두 시점 · 속도 구매](boards/201-atlas.webp) · [202 두 시점 · 정기 판매 구매](boards/202-atlas.webp) · [203 참가자가 직접 나가기](boards/203-atlas.webp) · [204 방장이 직접 종료](boards/204-atlas.webp) · [205 개인 군도 복귀 확인](boards/205-atlas.webp) · [206 방장 저장 실패와 복구](boards/206-atlas.webp) · [207 방장 저장본 다시 열기](boards/207-atlas.webp)
+
 ## 편집 원본
+
+[두 화면 비교](source/coop.js) · [항해 수첩](source/deck/deck.js) · [수첩 데이터](source/deck/db.json) · [수첩 레이아웃](source/deck/view.css)　수첩의 데이터나 아트 목록을 바꾼 뒤 저장소 루트에서 `python3 design/source/deck/build.py`를 실행하면 `design/deck.html`을 다시 만든다.
 
 [기존 시안](README.md) · [추가 시안과 예시 값](source/atlas.js) · [화면 전환](source/controls.js) · [레이아웃](source/atlas.css) · [항구 지형](source/ports.js) · [설비 픽셀 원본 생성](source/buildings.mjs)
