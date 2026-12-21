@@ -70,7 +70,7 @@ export class Rooms {
     if (this.rooms.size >= this.maxRooms) return { ok: false, code: 'capacity' };
     const id = `${(++this.serial).toString(36)}${this.pick(36 ** 4).toString(36).padStart(4, '0')}`;
     const room = { id, code: this.newCode(), hostAcct: acct, seats: new Map(), createdAt: this.now() };
-    room.seats.set(1, { pid: 1, acct, name, online: true, ready: true, offlineAt: 0 });
+    room.seats.set(1, { pid: 1, acct, name, online: true, ready: true, synced: true, offlineAt: 0 });
     this.rooms.set(id, room);
     this.byCode.set(room.code, id);
     this.byAccount.set(acct, id);
@@ -113,7 +113,7 @@ export class Rooms {
     if (room.seats.size >= this.maxSeats) return { ok: false, code: 'full' };
     let pid = 2;
     while (room.seats.has(pid)) pid++;
-    const seat = { pid, acct, name, online: true, ready: false, offlineAt: 0 };
+    const seat = { pid, acct, name, online: true, ready: false, synced: false, offlineAt: 0 };
     room.seats.set(pid, seat);
     this.byAccount.set(acct, room.id);
     return { ok: true, room, seat, again: false };

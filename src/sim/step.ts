@@ -269,7 +269,7 @@ function apply(w: World, c: Command) {
 /** Purchases of any kind open the notebook the first time (GDD 33): upgrades, the periodic sale, workers, rake mods. */
 const PURCHASES = new Set<Command['t']>(['buy', 'saleBuy', 'hire', 'modBuy']);
 
-function movePlayer(w: World, p: Player, dt: number) {
+export function movePlayer(w: World, p: Player, dt: number) {
   let mx = p.moveX;
   let my = p.moveY;
   if (mx || my) {

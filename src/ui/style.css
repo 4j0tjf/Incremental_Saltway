@@ -447,3 +447,41 @@ small { font-size: 13px; }
 #shopbtn { position: absolute; left: 20px; top: 118px; z-index: 4; padding: 6px 16px; font: inherit; font-size: 18px; font-weight: 700; color: #462015; background: var(--pick, #ffd35c); border: 2px solid #6b3520; border-radius: 5px; box-shadow: inset 0 -4px #df7d29, 0 3px #4e2217; cursor: pointer; }
 #shopbtn:hover { filter: brightness(1.08); }
 #sheet [data-ok] { cursor: pointer; }
+
+/* ── expedition window and co-op chip (boards 63–66, 68, 194–196) ── */
+#modal.coop { width: 820px; }
+#modal .seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 4px 0 12px; }
+#modal .seat { display: grid; justify-items: center; gap: 4px; padding: 12px 6px 10px; background: #fff3c9; border: 2px solid #d9a35d; border-radius: 4px; font-size: 17px; }
+#modal .seat.me { box-shadow: inset 0 0 0 3px #fff6c0, 0 0 0 3px var(--ink); }
+#modal .seat.free { background: #f3cf8f; border-style: dashed; color: #8b5a2b; }
+#modal .seat.free img { opacity: 0.5; }
+#modal .seat.away { opacity: 0.55; }
+#modal .seat .hat { image-rendering: pixelated; }
+#modal .seat .pill { font-size: 13px; padding: 2px 10px; }
+#modal .conote { margin: 10px 0; padding: 10px 14px; background: #fff3c9; border: 2px solid #d9a35d; border-radius: 4px; font-size: 17px; line-height: 1.4; }
+#modal .conote.warn { color: #84351e; background: #fff0d0; border-color: #c9743f; }
+#modal .invite { display: grid; gap: 4px; margin: 10px 0; }
+#modal .invite small { text-align: center; color: var(--brown); font-size: 14px; }
+#modal .codebox { display: flex; justify-content: center; gap: 10px; padding: 14px 10px; background: #fff7d8; border: 3px dashed #d9a35d; border-radius: 4px; }
+#modal .codebox i { font-style: normal; width: 46px; text-align: center; font-size: 46px; font-weight: 700; letter-spacing: 0; color: #126254; }
+#modal .codebox.bad i { color: #a8381f; }
+#modal .who { display: flex; align-items: center; gap: 16px; margin: 6px 0 10px; font-size: 20px; }
+#modal .who span { display: grid; gap: 2px; }
+#modal .who small { font-size: 16px; color: var(--brown); font-weight: 400; }
+#modal .who .hat { image-rendering: pixelated; }
+#modal .peers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 12px; }
+#modal .peers > div { display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: #fff3c9; border: 2px solid #d9a35d; border-radius: 4px; font-size: 19px; }
+#modal .peers small { display: block; font-size: 15px; color: var(--brown); font-weight: 400; }
+#modal .steplist { border: 2px solid #d9a35d; border-radius: 4px; background: #fff7d8; padding: 2px 14px; }
+#modal .steplist > div { display: flex; justify-content: space-between; padding: 9px 0; font-size: 18px; border-bottom: 2px dashed #e2b77c; }
+#modal .steplist > div:last-child { border-bottom: 0; }
+#modal .steplist b.ok { color: #126254; }
+#modal .steplist b.run { color: #1f5f9c; }
+#modal .steplist b.wait { color: #9b7a50; font-weight: 400; }
+#modal .cobtns { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; margin-top: 12px; }
+#modal .cobtns .btn { margin: 0; cursor: pointer; }
+#modal.coop .ups.menu > div, #modal.coop .ups.menu > div * { cursor: pointer; }
+#modal.coop .ups.menu > div.off { opacity: 0.55; cursor: not-allowed; }
+#modal .tag.red { background: var(--stop); }
+#loctag.coop { background: #126254; }
+#loctag.lag { background: #b8651f; }

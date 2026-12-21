@@ -6,6 +6,10 @@ import type { BuildCursor } from '../render/renderer';
 import { CHART } from '../render/minimap';
 
 export const $ = (id: string) => document.getElementById(id)!;
+/** Whose bag, bank line and goal the side panels show: the player at this screen (01-2). */
+let mine = 1;
+export const setMe = (pid: number) => { mine = pid; };
+const mePlayer = (s: World['s']) => s.players.find((p) => p.id === mine) ?? s.players[0];
 export const won = (n: number) => `${Math.floor(n).toLocaleString('ko-KR')}원`;
 const num = (n: number) => Math.floor(n).toLocaleString('ko-KR');
 export const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -18,7 +22,7 @@ export function set(id: string, html: string, prop: 'innerHTML' | 'textContent' 
 export const icon = (name: string, size = 28) => `<img src="icons/${name}.svg" alt="" width="${size}" height="${size}">`;
 export const keycap = (k: string) => `<span class="key">${k}</span>`;
 
-export type Mode = 'login' | 'play' | 'build' | 'factory' | 'shop' | 'area' | 'pause' | 'guide' | 'chart' | 'complete' | 'notebook' | 'isles' | 'rebuild' | 'gear';
+export type Mode = 'login' | 'coop' | 'play' | 'build' | 'factory' | 'shop' | 'area' | 'pause' | 'guide' | 'chart' | 'complete' | 'notebook' | 'isles' | 'rebuild' | 'gear';
 
 const ICON: Record<string, string> = { intake: 'pump', wheel: 'gear', press: 'press', buoy: 'buoy', shipper: 'dock', dock: 'anchor' };
 const DIR_NAME = ['↑ 북쪽', '→ 동쪽', '↓ 남쪽', '← 서쪽'];
@@ -60,7 +64,7 @@ function goalHtml(w: World): string {
  */
 function firstGoals(w: World, head: string): string {
   const { s } = w;
-  const p = s.players[0];
+  const p = mePlayer(s);
   const st = goalStep(w, p);
   if (!st) return head;
   const steps = ['모으기', '판매', '구입'];
@@ -88,7 +92,7 @@ const inDockZone = (p: World['s']['players'][number]) => p.inDock;
 /** Under the bag: the next periodic sale and what it should bring (GDD 37). Shown even with the key guide off. */
 function saleLine(w: World): string {
   const { s } = w;
-  const p = s.players[0];
+  const p = mePlayer(s);
   if (!s.market.sale) return '';
   if (!p.sell.on) return '정기 판매 꺼짐 · U에서 켜기';
   const n = sellableSalt(p);
@@ -111,7 +115,7 @@ function ledgerHtml(w: World): string {
 
 export function updateHud(w: World, incomePerMin: number) {
   const { s } = w;
-  const p = s.players[0];
+  const p = mePlayer(s);
   const st = factoryStatus(w);
   set('status', st.text, 'textContent');
   const el = $('status');
@@ -134,7 +138,8 @@ export function updateHud(w: World, incomePerMin: number) {
 /** Key, label, optional icon. The bar shows only what the current task can use (GDD 9). */
 const KEYS: Record<Mode, [string, string, string?][]> = {
   login: [],
-  play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['V', '폭'], ['E', '상호작용'], ['U', '현장 상점', 'coin'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['Space', '정지']],
+  coop: [['↑↓', '선택'], ['E', '확인'], ['Esc', '닫기']],
+  play: [['WASD', '이동'], ['F', '긁기', 'rake'], ['V', '폭'], ['E', '상호작용'], ['U', '현장 상점', 'coin'], ['B', '건설', 'hammer'], ['Q', '공장', 'factory'], ['Tab', '해도', 'chart'], ['C', '원정대'], ['Space', '정지']],
   build: [['1~5', '설비'], ['WASD', '이동'], ['R', '회전'], ['E', '설치'], ['X', '철거'], ['Esc', '취소']],
   factory: [['← →', '설비 선택'], ['E', '위치 표시'], ['Esc', '닫기']],
   shop: [['← →', '상점 탭'], ['↑↓', '항목 선택'], ['E', '선택 / 구입'], ['Esc', '닫기']],
@@ -449,7 +454,7 @@ export function renderPause(rows: PauseRow[], sel: number, solo: boolean) {
 const GUIDE: [string, string][] = [
   ['WASD · 방향키', '이동'], ['F (길게)', '앞 소금층 긁기 · 떼도 진행 유지'], ['V', '한 칸 · 넓게 긁기 전환'], ['부두 진입', '짐 자동 판매'], ['E', '상호작용 · 부두 상점'], ['U', '현장 상점 · 첫 판매 후'], ['J', '우편 수첩 · 편지 추적'], ['B', '건설 열기'],
   ['1~5', '건설할 설비 고르기'], ['R', '부표 방향 돌리기'], ['X', '건설 중 철거'], ['Q', '공장 점검'],
-  ['Tab', '해도'], ['Space', '일시정지'], ['M', '소리 켜기 · 끄기'], ['Esc', '창 닫기'],
+  ['Tab', '해도'], ['C', '원정대 · 협동'], ['Space', '일시정지'], ['M', '소리 켜기 · 끄기'], ['Esc', '창 닫기'],
 ];
 
 export function renderGuide() {

@@ -251,7 +251,7 @@ describe('WebSocket relay', () => {
     expect(host.none('patch')).toBe(true);
     expect(host.none('full')).toBe(true);
 
-    // Host changes reach the guest; a patch reaches a seat only once it is ready.
+    // Host changes reach a guest that has been sent the record they build on.
     host.send({ t: 'patch', base: 0, tick: 1, p: [] });
     expect(((await guest.next('patch')) as { tick: number }).tick).toBe(1);
 

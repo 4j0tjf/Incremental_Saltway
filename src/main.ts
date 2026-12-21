@@ -1,9 +1,9 @@
 import { BUILD, BUILD_ORDER, GOALS, ITEM_NAME, scrapeWidth, TICK, UPGRADE_ORDER, UPGRADES, type BuildKind } from './sim/data';
 import { AREA_MAX, areaInfo, clampArea, MODS, SALE_TIERS, type Area } from './sim/market';
 import { deserialize, SAVE_KEY, serialize } from './sim/save';
-import { applyCommands, step, targetTile, type Command } from './sim/step';
+import { applyCommands, movePlayer, step, targetTile, type Command } from './sim/step';
 import { T, type Building, type Dir, type Player, type World } from './sim/types';
-import { canPlace, capacity, createWorld, diagnose, DIR_NAME, findInteract, goalStep, idx, type InteractTarget } from './sim/world';
+import { canPlace, capacity, createWorld, diagnose, DIR_NAME, findInteract, goalStep, idx, invTotal, type InteractTarget } from './sim/world';
 import {
   active, findPostTarget, GEAR, GEAR_LIST, gearSlots, isDone, MISSIONS, notebookOpen, routeOpen, stamps, STAMP_TOTAL, type PostTarget,
 } from './sim/post';
@@ -12,10 +12,12 @@ import { drawMinimap, placeLabel } from './render/minimap';
 import { Renderer, VIEW_H, VIEW_W, type BuildCursor } from './render/renderer';
 import { loadArt, TILE, type Icons } from './render/sprites';
 import { createAuth, type Account } from './net/auth';
+import { CoopGuest, CoopHost, CoopLink, socketUrl, type Full, type PatchMsg, type RoomView } from './net/coop';
+import { renderCoop, type CoopView } from './ui/coop';
 import { Sfx } from './ui/audio';
 import {
   clearNotices, keycap, LINE, notice, renderChart, renderComplete, renderFactory, renderGuide, renderKeys, renderPause, renderSheet, set, show, tickNotices, updateHud,
-  won, type Mode, type PauseRow,
+  setMe, won, type Mode, type PauseRow,
 } from './ui/hud';
 import { newShop, recommendedUpgrade, renderShop, shopClick, shopMove, shopPress, shopTab, type DockSale, type ShopResult, type ShopState } from './ui/shop';
 import { LoginScreen } from './ui/login';
@@ -37,11 +39,13 @@ fit();
 const renderer = new Renderer(document.getElementById('view') as HTMLCanvasElement, icons);
 const sfx = new Sfx();
 const auth = createAuth();
-const PID = 1;
+/** Which player this screen is (01-2): 1 on your own and for the host, the seat the server gave a guest. */
+let myPid = 1;
 
 // ── account and save: one save per account on this device (GDD 23) ──
 let account: Account | null = null;
-const saveKey = () => `${SAVE_KEY}.${account?.id ?? 'guest'}`;
+/** A host keeps the co-op archipelago in its own slot; a guest saves nothing: the game lives on the host's device (01-1). */
+const saveKey = () => (role === 'host' ? `${SAVE_KEY}.coop.${account?.id ?? 'guest'}` : `${SAVE_KEY}.${account?.id ?? 'guest'}`);
 
 function readSave() {
   try {
@@ -50,12 +54,15 @@ function readSave() {
     return null;
   }
 }
-function writeSave() {
-  if (!account) return;
+/** False when the save could not be written; moving to a co-op room waits for a good one (01-1). */
+function writeSave(): boolean {
+  if (!account || role === 'guest') return true;
   try {
     localStorage.setItem(saveKey(), serialize(world));
+    return true;
   } catch {
     /* storage may be unavailable; the game still runs */
+    return false;
   }
 }
 
@@ -124,6 +131,7 @@ function enterGame(a: Account) {
 
 /** Back to the login screen: save this account's district first (GDD 23, board 18). */
 async function leaveGame(message = '') {
+  if (role !== 'solo') leaveCoop(null);
   writeSave();
   setMode('login');
   clearNotices();
@@ -133,18 +141,439 @@ async function leaveGame(message = '') {
   await login.start(message);
 }
 
+// ── co-op (docs/requests/01-prototype.md) ──
+// The host's browser runs the game; a guest shows what the host confirmed. Rooms and seats live on the server PC.
+type Role = 'solo' | 'host' | 'guest';
+type CoopAct = 'ok' | 'close' | 'leave' | 'retry';
+let role: Role = 'solo';
+let link: CoopLink | null = null;
+let host: CoopHost | null = null;
+let guest: CoopGuest | null = null;
+let roster: RoomView | null = null;
+/** My own archipelago, held in memory while I am in someone's, and given back when I leave. */
+let personal: World | null = null;
+let coopUi: CoopView = { v: 'menu', sel: 1, offline: false, busy: false };
+/** What the open request is waiting for. */
+let pending: 'create' | 'join' | null = null;
+let joinAt = 0;
+let joinCode = '';
+/** Host: seats that were just added or asked again, to be sent the whole record after this tick. */
+const sendFull = new Set<number>();
+let heldMove = { mx: 0, my: 0 };
+let ownRender: { x: number; y: number } | null = null;
+let lastResync = 0;
+let stale = false;
+
+const coopCtx = () => ({
+  nick: account?.nickname ?? '',
+  role,
+  pid: myPid,
+  room: roster,
+  personal: { money: (personal ?? world).s.money, bag: invTotal((personal ?? world).s.players[0].inv), cap: capacity((personal ?? world).s) },
+  demo: auth.kind === 'demo',
+});
+
+function openCoop() {
+  coopUi = role === 'solo' ? { v: 'menu', sel: 1, offline: false, busy: false } : { v: 'room' };
+  setMode('coop');
+}
+
+/** Save the personal archipelago, then stop if that failed: the person stays where they are (01-1). */
+function coopSavePersonal(): boolean {
+  if (writeSave()) return true;
+  coopUi = { v: 'fail', kind: 'save', detail: '' };
+  refreshPanels();
+  return false;
+}
+
+async function ensureLink(): Promise<boolean> {
+  if (link?.open) return true;
+  link = new CoopLink(socketUrl(), { message: coopMessage, close: coopClosed });
+  try {
+    await link.connect();
+    link.startPings();
+    return true;
+  } catch {
+    link = null;
+    return false;
+  }
+}
+
+async function createRoom() {
+  if (!coopSavePersonal()) return;
+  coopUi = { v: 'menu', sel: 1, offline: false, busy: true };
+  refreshPanels();
+  if (!(await ensureLink())) {
+    coopUi = { v: 'fail', kind: 'server', detail: '' };
+    refreshPanels();
+    return;
+  }
+  pending = 'create';
+  link!.send({ t: 'create' });
+}
+
+async function joinRoom(code: string) {
+  if (coopUi.v !== 'code') return;
+  coopUi = { v: 'code', text: code, error: null, wait: 0, busy: true };
+  refreshPanels();
+  if (!(await ensureLink())) {
+    coopUi = { v: 'code', text: code, error: 'server', wait: 0, busy: false };
+    refreshPanels();
+    return;
+  }
+  pending = 'join';
+  joinCode = code;
+  link!.send({ t: 'join', code });
+}
+
+/** Back to my own archipelago. `why` shows what happened on the way; null goes straight back to the map. */
+function leaveCoop(why: 'closed' | 'replaced' | 'sync' | null, tell = true) {
+  if (role === 'host') writeSave();
+  if (tell && link?.open) link.send({ t: role === 'host' ? 'close' : 'leave' });
+  link?.close();
+  link = null;
+  if (personal) world = personal;
+  personal = null;
+  role = 'solo';
+  host = null;
+  guest = null;
+  roster = null;
+  pending = null;
+  myPid = 1;
+  setMe(1);
+  stale = false;
+  ownRender = null;
+  sendFull.clear();
+  emptyQueue();
+  prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
+  toldWater = world.s.stats.removed > 0;
+  lastProblem = diagnose(world)?.notice.title ?? '';
+  if (why && mode !== 'login') {
+    coopUi = { v: 'fail', kind: why === 'sync' ? 'server' : why, detail: '' };
+    setMode('coop');
+  } else if (mode === 'coop') setMode('play');
+}
+function emptyQueue() {
+  queue.length = 0;
+  lastInput = '';
+  held.clear();
+}
+
+/** The host starts the room's game: a new archipelago of its own, with the personal one kept aside. */
+function startHosting(room: RoomView) {
+  personal = world;
+  world = createWorld();
+  roster = room;
+  role = 'host';
+  myPid = 1;
+  setMe(1);
+  host = new CoopHost(world, room.id);
+  prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
+  toldWater = false;
+  lastProblem = '';
+  coopUi = { v: 'room' };
+  writeSave();
+  refreshPanels();
+}
+
+function hostSend() {
+  if (!host || !link) return;
+  link.send(host.afterStep(world));
+  for (const pid of sendFull) link.send(host.full(pid));
+  sendFull.clear();
+}
+
+/** The guest has the host's record: this screen becomes that game. */
+function finishJoin() {
+  if (!guest?.world) return;
+  personal = world;
+  world = guest.world;
+  role = 'guest';
+  stale = false;
+  ownRender = null;
+  setMe(myPid);
+  prev = guest.prev;
+  emptyQueue();
+  link?.send({ t: 'ready' });
+  pending = null;
+  toldWater = true;
+  setMode('play');
+  const hostName = roster?.seats[0]?.name ?? '방장';
+  notice('ok', `${hostName}의 군도에 참가했어요`, '내 짐과 비축은 나만의 것이고, 자금과 설비는 모두의 것이에요.', { icon: 'flag', ms: 4200 });
+}
+
+function coopMessage(m: Record<string, unknown> & { t: string }) {
+  switch (m.t) {
+    case 'room': {
+      const room = m.room as RoomView;
+      if (pending === 'create') {
+        pending = null;
+        startHosting(room);
+      } else if (pending === 'join') {
+        myPid = m.pid as number;
+        roster = room;
+        guest = new CoopGuest();
+        guest.pid = myPid;
+        joinAt = performance.now();
+        coopUi = { v: 'joining', step: 1, hostName: room.seats[0]?.name ?? '방장', late: false };
+        // A seat I already held needs no announcement to the host, so ask for the record myself.
+        if (m.again) link?.send({ t: 'resync' });
+        refreshPanels();
+      } else roster = room;
+      return;
+    }
+    case 'peer': {
+      roster = m.room as RoomView;
+      const name = String(m.name ?? '');
+      if (m.op === 'join' && role === 'host' && host) {
+        emit({ t: 'seat', pid: m.pid as number });
+        sendFull.add(m.pid as number);
+        notice('ok', `${name} 님이 원정대에 합류했어요.`, '', { icon: 'flag', ms: 3600 });
+        sfx.play('bell');
+      } else if (m.op === 'leave') notice('info', `${name} 님이 원정대를 떠났어요.`, '', { icon: 'flag', ms: 3000 });
+      else if (m.op === 'drop') notice('warn', `${name} 님의 연결이 끊겼어요.`, '30초 안에 돌아오면 자리를 지켜요.', { icon: 'clock', ms: 4000 });
+      else if (m.op === 'back') notice('ok', `${name} 님이 다시 연결됐어요.`, '', { icon: 'flag', ms: 3000 });
+      return;
+    }
+    case 'cmd':
+      if (role === 'host' && host) host.receive(world, m.pid as number, m.seq as number, m.c);
+      return;
+    case 'resync':
+      if (role === 'host') sendFull.add(m.pid as number);
+      return;
+    case 'full': {
+      if (!guest) return;
+      const r = guest.applyFull(m as unknown as Full);
+      if (r !== 'ok') {
+        if (pending === 'join') {
+          coopUi = { v: 'fail', kind: 'sync', detail: '' };
+          refreshPanels();
+        } else askResync();
+        return;
+      }
+      stale = false;
+      if (role === 'guest') {
+        world = guest.world!;
+        prev = guest.prev;
+        ownRender = null;
+      } else finishJoin();
+      return;
+    }
+    case 'patch': {
+      if (role !== 'guest' || !guest) return;
+      const r = guest.applyPatch(m as unknown as PatchMsg);
+      if (r === 'gap' || r === 'bad') {
+        stale = true;
+        askResync();
+      }
+      return;
+    }
+    case 'closed': {
+      const reason = String(m.reason ?? '');
+      if (reason === 'self') return;
+      link = null;
+      leaveCoop(reason === 'replaced' ? 'replaced' : 'closed', false);
+      return;
+    }
+    case 'err': {
+      const code = String(m.code ?? '');
+      if (pending === 'join' && (code === 'badcode' || code === 'full' || code === 'limited' || code === 'busy')) {
+        pending = null;
+        coopUi = { v: 'code', text: joinCode, error: code, wait: Number(m.wait ?? 0), busy: false };
+        refreshPanels();
+      } else if (pending === 'create' && code === 'busy') {
+        pending = null;
+        coopUi = { v: 'fail', kind: 'server', detail: '이미 다른 협동 군도에 들어가 있어요.' };
+        refreshPanels();
+      } else if (code === 'hostgone') notice('warn', '방장과 연결이 끊겼어요', '잠시 기다려 보세요.', { icon: 'clock', ms: 3000 });
+      return;
+    }
+  }
+}
+
+/** A guest asks for the whole record again after a missing change, at most once a second. */
+function askResync() {
+  const t = performance.now();
+  if (t - lastResync < 1000) return;
+  lastResync = t;
+  link?.send({ t: 'resync' });
+}
+
+function coopClosed(code: number) {
+  link = null;
+  if (role === 'solo') {
+    if (mode === 'coop' && (coopUi.v === 'joining' || coopUi.v === 'menu')) {
+      coopUi = { v: 'fail', kind: 'server', detail: '' };
+      refreshPanels();
+    }
+    return;
+  }
+  void code;
+  leaveCoop('closed', false);
+}
+
+/** Once a frame: the joining timeout, the chip, and the room list while the window is open. */
+function coopTick(now: number) {
+  if (coopUi.v === 'joining' && mode === 'coop' && now - joinAt > 8000 && !guest?.world) {
+    coopUi = { v: 'fail', kind: 'sync', detail: '' };
+  }
+  const chip = document.getElementById('loctag')!;
+  const label = role === 'solo' ? '혼자 하기' : `협동 ${roster?.seats.length ?? 1}/${roster?.max ?? 4}`;
+  if (chip.textContent !== label) chip.textContent = label;
+  chip.classList.toggle('coop', role !== 'solo');
+  chip.classList.toggle('lag', role !== 'solo' && (stale || (link?.rtt ?? 0) > 300));
+}
+
+/** The guest's own walking is drawn a little ahead of the confirmed spot, and eased back to it (01-2). */
+function predictOwn(pos: { x: number; y: number }[], dt: number) {
+  const i = world.s.players.findIndex((p) => p.id === myPid);
+  if (i < 0) return pos;
+  const auth = pos[i];
+  let tx = auth.x;
+  let ty = auth.y;
+  if (mode === 'play' && (heldMove.mx || heldMove.my)) {
+    const lead = Math.min(0.35, (link?.rtt ?? 0) / 1000 + 0.1);
+    const shim = { ...world.s.players[i], x: auth.x, y: auth.y, moveX: heldMove.mx, moveY: heldMove.my };
+    movePlayer(world, shim, lead);
+    tx = shim.x;
+    ty = shim.y;
+  }
+  if (!ownRender || Math.hypot(ownRender.x - tx, ownRender.y - ty) > 1.5) ownRender = { x: tx, y: ty };
+  const k = 1 - Math.exp(-dt / 0.05);
+  ownRender.x += (tx - ownRender.x) * k;
+  ownRender.y += (ty - ownRender.y) * k;
+  const out = pos.slice();
+  out[i] = { x: ownRender.x, y: ownRender.y };
+  return out;
+}
+
+/** One command from this screen: the host's own queue, or a message to the host through the server. */
+function emit(c: Command) {
+  if (role === 'guest') {
+    // While the record is in doubt nothing but walking is sent, so no purchase runs on a stale picture (01-2).
+    if (!guest?.world || (stale && c.t !== 'input')) return;
+    const seq = guest.next(c);
+    if (seq !== null) link?.send({ t: 'cmd', seq, c });
+    return;
+  }
+  queue.push(c);
+}
+
+function coopAct(act: CoopAct) {
+  const ui = coopUi;
+  if (act === 'close') {
+    // Backing out of a join frees the seat and keeps my own archipelago (01-1).
+    if (ui.v === 'joining' || (ui.v === 'fail' && ui.kind === 'sync' && role === 'solo')) {
+      if (link?.open) link.send({ t: 'leave' });
+      link?.close();
+      link = null;
+      guest = null;
+      pending = null;
+    }
+    setMode('play');
+    return;
+  }
+  if (act === 'leave') {
+    leaveCoop(null);
+    return;
+  }
+  if (act === 'retry') {
+    if (ui.v === 'fail' && ui.kind === 'save') {
+      if (coopSavePersonal()) coopUi = { v: 'menu', sel: 1, offline: false, busy: false };
+    } else if (ui.v === 'fail' && ui.kind === 'server') {
+      coopUi = { v: 'menu', sel: 1, offline: false, busy: false };
+    } else if (guest && link?.open) {
+      joinAt = performance.now();
+      coopUi = { v: 'joining', step: 1, hostName: roster?.seats[0]?.name ?? '방장', late: false };
+      link.send({ t: 'resync' });
+    } else if (ui.v === 'joining' || ui.v === 'fail') {
+      coopUi = { v: 'code', text: joinCode, error: null, wait: 0, busy: false };
+    }
+    refreshPanels();
+    return;
+  }
+  // ok
+  switch (ui.v) {
+    case 'menu':
+      if (ui.busy) return;
+      if (ui.sel === 0) setMode('play');
+      else if (coopCtx().demo || ui.offline) sfx.play('error');
+      else if (ui.sel === 1) void createRoom();
+      else if (coopSavePersonal()) {
+        coopUi = { v: 'code', text: '', error: null, wait: 0, busy: false };
+        refreshPanels();
+      }
+      return;
+    case 'room':
+      setMode('play');
+      return;
+    case 'code':
+      if (!ui.busy && ui.text.length === 6) void joinRoom(ui.text);
+      return;
+    case 'joining':
+      coopAct('retry');
+      return;
+    case 'fail':
+      if (ui.kind === 'closed' || ui.kind === 'replaced') setMode('play');
+      else coopAct('retry');
+      return;
+  }
+}
+
+function coopKey(e: KeyboardEvent) {
+  const ui = coopUi;
+  const code = e.code;
+  if (ui.v === 'code') {
+    if (code === 'Escape') {
+      coopAct('close');
+    } else if (code === 'Enter' || code === 'NumpadEnter') {
+      if (!e.repeat) coopAct('ok');
+    } else if (code === 'Backspace') {
+      if (!ui.busy) coopUi = { ...ui, text: ui.text.slice(0, -1), error: null };
+      refreshPanels();
+    } else if (/^[A-Za-z0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !ui.busy) {
+      if (ui.text.length < 6) coopUi = { ...ui, text: ui.text + e.key.toUpperCase(), error: null };
+      refreshPanels();
+    }
+    return;
+  }
+  if (e.repeat) return;
+  if (ui.v === 'menu') {
+    if (code === 'ArrowUp' || code === 'KeyW') ui.sel = (ui.sel + 2) % 3;
+    else if (code === 'ArrowDown' || code === 'KeyS') ui.sel = (ui.sel + 1) % 3;
+    else if (code === 'KeyE' || code === 'Enter') coopAct('ok');
+    else if (code === 'Escape' || code === 'KeyC') coopAct('close');
+    refreshPanels();
+    return;
+  }
+  if (code === 'KeyE' || code === 'Enter') coopAct('ok');
+  else if (code === 'Escape' || code === 'KeyC') coopAct('close');
+}
+
+// An invite code pasted into the box.
+addEventListener('paste', (e) => {
+  if (mode !== 'coop' || coopUi.v !== 'code' || coopUi.busy) return;
+  const text = (e.clipboardData?.getData('text') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (text) {
+    coopUi = { ...coopUi, text, error: null };
+    refreshPanels();
+  }
+});
+
 // ── modes ──
 function setMode(m: Mode) {
   if (mode === 'play' && m !== 'play') {
-    queue.push({ t: 'input', pid: PID, mx: 0, my: 0, scrape: false });
+    // Leaving the map lets go of walking and scraping for this player only (01-2).
+    emit({ t: 'input', pid: myPid, mx: 0, my: 0, scrape: false });
     flushPaused();
     lastInput = '';
+    held.clear();
   }
   mode = m;
   show('sheet', m === 'build' || m === 'area');
   show('side', m === 'play');
   // One centred window, styled per mode (boards 05, 11, 12, 18, 19, 27, 29, 34, 35).
-  const windowed = ['factory', 'shop', 'pause', 'guide', 'chart', 'complete', 'notebook', 'isles', 'rebuild', 'gear'].includes(m);
+  const windowed = ['coop', 'factory', 'shop', 'pause', 'guide', 'chart', 'complete', 'notebook', 'isles', 'rebuild', 'gear'].includes(m);
   document.getElementById('modal')!.className = `frame ${m}${windowed ? '' : ' hidden'}`;
   if (m !== 'build') cursor = null;
   if (m !== 'area') areaPick = null;
@@ -153,13 +582,14 @@ function setMode(m: Mode) {
 
 /** While a solo window is open time stands still, so commands apply at once (GDD 8). */
 function flushPaused() {
-  if (!queue.length) return;
+  // In co-op time never stops for one player's window: commands wait for the next tick (01-2).
+  if (role !== 'solo' || !queue.length) return;
   applyCommands(world, queue.splice(0));
   handleEvents();
 }
 
 function openBuild() {
-  const p = world.s.players[0];
+  const p = me();
   const t = targetTile(world, p);
   const kind = buildKind;
   cursor = { kind, x: t ? t.x : Math.floor(p.x), y: t ? t.y : Math.floor(p.y), dir: buildDir, ok: false, reason: '' };
@@ -187,7 +617,8 @@ function refreshPanels() {
   if (mode === 'factory') renderFactory(world, factorySel);
   if (mode === 'shop') renderShop(world, shop, me());
   if (mode === 'area') renderArea();
-  if (mode === 'pause') renderPause(pauseRows(), pauseSel, true);
+  if (mode === 'pause') renderPause(pauseRows(), pauseSel, role === 'solo');
+  if (mode === 'coop') renderCoop(coopUi, coopCtx());
   if (mode === 'guide') renderGuide();
   if (mode === 'complete') renderComplete(world, 1);
   if (mode === 'notebook') renderNotebook(world, notebookSel, me());
@@ -195,7 +626,7 @@ function refreshPanels() {
   if (mode === 'rebuild') renderRebuild(world);
   if (mode === 'gear') renderGear(world, gearSel);
   if (mode === 'chart') {
-    const p = world.s.players[0];
+    const p = me();
     renderChart(world, [{ name: account?.nickname ?? '나', where: placeLabel(world, p.x, p.y) }], true);
     const c = document.getElementById('minimap') as HTMLCanvasElement | null;
     if (c) drawMinimap(c, world, world.s.players, icons);
@@ -215,7 +646,7 @@ function springAt(k: number): number {
   return -1;
 }
 
-const me = (): Player => world.s.players.find((p) => p.id === PID) ?? world.s.players[0];
+const me = (): Player => world.s.players.find((p) => p.id === myPid) ?? world.s.players[0];
 
 function rectDist(p: Player, b: Building) {
   const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w));
@@ -242,10 +673,13 @@ function openNotebook() {
 }
 
 // ── events from the simulation → sound and notices ──
+const PERSONAL = new Set(['error', 'take', 'deposit', 'width', 'equip', 'role']);
 function handleEvents() {
   // Take the events first: a handler can change mode, which flushes queued commands and lands here again.
   const events = world.events.splice(0);
   for (const e of events) {
+    // What one player is told about their own doing stays on their screen (01-2).
+    if (e.by !== undefined && e.by !== myPid && (PERSONAL.has(e.type) || (e.type === 'mod' && !e.bought))) continue;
     switch (e.type) {
       case 'hit': sfx.play('hit'); renderer.burst(world, e.k, 'hit'); break;
       case 'break':
@@ -267,7 +701,7 @@ function handleEvents() {
       }
       case 'full': {
         // GDD 9: the bag is full but scraping goes on; say it once (GDD 37 hints at what to do about it).
-        if (e.pid !== PID) break;
+        if (e.pid !== myPid) break;
         const cap = capacity(world.s);
         const text = !world.s.market.opened ? '부두의 동전 무늬 칸에 들어가면 바로 팔려요.'
           : !world.s.market.sale ? 'U → 자동 판매에서 정기 판매를 사면 어디서든 팔려요.'
@@ -276,7 +710,7 @@ function handleEvents() {
         break;
       }
       case 'overflow': {
-        if (e.pid === PID) overflow.n += e.n, overflow.since = overflow.since < 0 ? world.s.time : overflow.since;
+        if (e.pid === myPid) overflow.n += e.n, overflow.since = overflow.since < 0 ? world.s.time : overflow.since;
         break;
       }
       case 'width': notice('info', e.narrow ? '한 칸 긁기' : `넓게 긁기 · ${e.width}칸`, e.narrow ? '좁은 수로를 낼 때 써요. V로 다시 넓혀요.' : '', { icon: 'rake', ms: 1800 }); break;
@@ -284,7 +718,7 @@ function handleEvents() {
         if (e.amount) sales.push({ t: world.s.time, amount: e.amount });
         if (e.source === 'dock') {
           sfx.play('sale');
-          if (e.pid !== PID) break;
+          if (e.pid !== myPid) break;
           const sale = { amount: e.amount, salt: e.salt ?? 0, brick: e.brick ?? 0, gave: e.gave ?? 0 };
           lastDock = { sale, at: world.s.time };
           const what: string[] = [];
@@ -394,7 +828,7 @@ function handleEvents() {
       case 'pan': sfx.play('water'); notice('ok', `염전 ${e.n + 1} 채움`, '', { icon: 'wave', ms: 2200 }); break;
       case 'boat': if (e.launched) notice('info', '종이배를 띄웠어요', '썰물에 서쪽으로 흘러가요.', { icon: 'buoy', ms: 2200 }); break;
       case 'sail':
-        if (e.pid === PID) {
+        if (e.pid === myPid) {
           prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
           notice('ok', e.to === 'tide' ? '물때섬 도착' : '흰부두 귀항', e.to === 'tide' ? '다리 손잡이에서 E로 수문을 열어요.' : '공장은 그동안에도 돌아갔어요.', { icon: 'anchor', ms: 3600 });
         }
@@ -411,7 +845,7 @@ function handleEvents() {
 /** The moment enough salt is in hand, point at the dock and the sale it will make (GDD 8). */
 let lastStage = '';
 function watchFirstGoal() {
-  const p = world.s.players[0];
+  const p = me();
   const st = goalStep(world, p);
   const stage = st ? `${world.s.goal}:${st.stage}` : '';
   if (st?.stage === 'sell' && lastStage.endsWith(':collect')) {
@@ -426,7 +860,7 @@ function watchFirstGoal() {
 
 /** The V label in the key bar: the width now, or nothing before the range upgrade. */
 function widthLabel(): string | null {
-  const p = world.s.players[0];
+  const p = me();
   return world.s.upgrades.range ? `폭 ${scrapeWidth(world.s.upgrades, p.narrow)}칸` : null;
 }
 
@@ -465,7 +899,7 @@ let byMouse = false;
 /** Carry out what a shop key or click asked for. True when the shop was left for the map. */
 function runShop(r: ShopResult): boolean {
   if (r && 'cmd' in r) {
-    queue.push(r.cmd);
+    emit(r.cmd);
     flushPaused();
   } else if (r && 'area' in r) {
     openArea();
@@ -477,6 +911,18 @@ function runShop(r: ShopResult): boolean {
 // Mouse in the shop: tabs, cards, buttons, chips and the number pad; ✕ closes, right-click backs out (GDD 37).
 const modalEl = document.getElementById('modal')!;
 modalEl.addEventListener('click', (e) => {
+  if (mode === 'coop') {
+    const el = (e.target as Element).closest('[data-co],[data-co-row]');
+    if (!el) return;
+    if (el.hasAttribute('data-co-row')) {
+      const i = Number(el.getAttribute('data-co-row'));
+      if (coopUi.v === 'menu') {
+        coopUi.sel = i;
+        coopAct('ok');
+      }
+    } else coopAct(el.getAttribute('data-co') as CoopAct);
+    return;
+  }
   if (mode !== 'shop') return;
   const el = e.target as Element;
   // A held or double-clicked button is one purchase.
@@ -541,7 +987,7 @@ function areaPress(): boolean {
   }
   const a = pickedArea()!;
   if (areaInfo(world.s, a).dig) {
-    queue.push({ t: 'area', pid: PID, area: a });
+    emit({ t: 'area', pid: myPid, area: a });
     flushPaused();
     shop.tab = 'crew';
     setMode('shop');
@@ -657,6 +1103,12 @@ addEventListener('keydown', (e) => {
   if (e.repeat && e.code === 'Tab') return;
   held.add(e.code);
   const code = e.code;
+  // Typing an invite code: letters are letters, not shortcuts.
+  const typing = mode === 'coop' && coopUi.v === 'code';
+  if (typing) {
+    coopKey(e);
+    return;
+  }
   if (code === 'KeyM' && !e.repeat) {
     sfx.muted = !sfx.muted;
     notice('info', sfx.muted ? '소리 끔' : '소리 켬', '', { icon: 'wave', ms: 1500 });
@@ -672,15 +1124,15 @@ addEventListener('keydown', (e) => {
         if (act.post?.kind === 'workbench') {
           gearSel = Math.max(0, GEAR_LIST.findIndex((g) => g.key && !world.s.post.gear.includes(g.key)));
           setMode('gear');
-        } else if (act.post) queue.push({ t: 'post', pid: PID });
+        } else if (act.post) emit({ t: 'post', pid: myPid });
         else if (t?.kind === 'dock') openShop('dock');
-        else if (t) queue.push({ t: 'interact', pid: PID });
+        else if (t) emit({ t: 'interact', pid: myPid });
       }
       if (code === 'KeyU') {
         if (world.s.market.opened) openShop('field');
         else notice('info', '아직 현장 상점이 없어요', '부두의 동전 무늬 칸에 한 번 들어가 팔면 U로 어디서든 열려요.', { icon: 'coin' });
       }
-      if (code === 'KeyV') queue.push({ t: 'width', pid: PID });
+      if (code === 'KeyV') emit({ t: 'width', pid: myPid });
       if (code === 'KeyJ') {
         if (notebookOpen(world.s)) openNotebook();
         else notice('info', '아직 우편 수첩이 없어요', '부두 상점에서 첫 강화를 사면 열려요.', { icon: 'art/post-mail.svg' });
@@ -690,6 +1142,7 @@ addEventListener('keydown', (e) => {
         break;
       }
       if (code === 'KeyB') openBuild();
+      if (code === 'KeyC') openCoop();
       if (code === 'KeyQ') {
         // Open on the stage the trouble is next to, else on the press (boards 05, 06).
         const problem = diagnose(world);
@@ -718,7 +1171,7 @@ addEventListener('keydown', (e) => {
       if (code === 'ArrowUp' || code === 'KeyW' || code === 'ArrowDown' || code === 'KeyS') islesSel ^= 2;
       if (code === 'KeyE' && !e.repeat) {
         if (islesSel === 0 && routeOpen(world.s)) {
-          queue.push({ t: 'sail', pid: PID, to: me().at === 'tide' ? 'main' : 'tide' });
+          emit({ t: 'sail', pid: myPid, to: me().at === 'tide' ? 'main' : 'tide' });
           setMode('play');
           break;
         }
@@ -744,7 +1197,7 @@ addEventListener('keydown', (e) => {
       if (code === 'KeyE' && !e.repeat) {
         const id = list[notebookSel];
         if (active(world.s, id)) {
-          queue.push({ t: 'track', pid: PID, id });
+          emit({ t: 'track', pid: myPid, id });
           flushPaused();
           if (me().track === id) notice('ok', '의뢰 추적', MISSIONS[id].title, { icon: 'art/pin.svg', ms: 2000 });
         } else sfx.play('error');
@@ -771,7 +1224,7 @@ addEventListener('keydown', (e) => {
       if (code === 'KeyE' && !e.repeat) {
         const g = GEAR_LIST[gearSel];
         if (g.key && g.stamps <= stamps(world.s) && gearSlots(stamps(world.s))) {
-          queue.push({ t: 'equip', pid: PID, key: g.key });
+          emit({ t: 'equip', pid: myPid, key: g.key });
           flushPaused();
         } else sfx.play('error');
       }
@@ -803,11 +1256,11 @@ addEventListener('keydown', (e) => {
       }
       if (code === 'KeyR') cursor.dir = buildDir = ((cursor.dir + 1) % 4) as Dir;
       if (code === 'KeyE' && !e.repeat) {
-        queue.push({ t: 'build', pid: PID, kind: cursor.kind, x: cursor.x, y: cursor.y, dir: cursor.dir });
+        emit({ t: 'build', pid: myPid, kind: cursor.kind, x: cursor.x, y: cursor.y, dir: cursor.dir });
         flushPaused();
       }
       if (code === 'KeyX' && !e.repeat) {
-        queue.push({ t: 'demolish', pid: PID, x: cursor.x, y: cursor.y });
+        emit({ t: 'demolish', pid: myPid, x: cursor.x, y: cursor.y });
         flushPaused();
       }
       if (code === 'Escape' || (code === 'KeyB' && !e.repeat)) setMode('play');
@@ -839,7 +1292,7 @@ addEventListener('keydown', (e) => {
         if (digit && shop.typing.length < 3) shop.typing += digit[1];
         if (code === 'Backspace') shop.typing = shop.typing.slice(0, -1);
         if ((code === 'KeyE' || code === 'Enter') && !e.repeat) {
-          queue.push({ t: 'saleKeep', pid: PID, n: Math.min(capacity(world.s), Number(shop.typing || '0')) });
+          emit({ t: 'saleKeep', pid: myPid, n: Math.min(capacity(world.s), Number(shop.typing || '0')) });
           shop.typing = null;
           flushPaused();
         }
@@ -884,6 +1337,9 @@ addEventListener('keydown', (e) => {
       refreshPanels();
       break;
     }
+    case 'coop':
+      coopKey(e);
+      break;
     case 'pause': {
       const rows = pauseRows();
       if (code === 'ArrowUp' || code === 'KeyW') pauseSel = (pauseSel + rows.length - 1) % rows.length;
@@ -923,9 +1379,10 @@ function sendHeldInput() {
     }
   }
   const scrape = held.has('KeyF');
+  heldMove = { mx: Math.sign(mx), my: Math.sign(my) };
   const key = `${Math.sign(mx)},${Math.sign(my)},${scrape}`;
   if (key !== lastInput) {
-    queue.push({ t: 'input', pid: PID, mx, my, scrape });
+    emit({ t: 'input', pid: myPid, mx, my, scrape });
     lastInput = key;
   }
 }
@@ -946,14 +1403,25 @@ function frame(now: number) {
     requestAnimationFrame(frame);
     return;
   }
-  if (mode === 'play') {
-    sendHeldInput();
-    acc += dt;
-    while (acc >= TICK) {
-      prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
-      step(world, queue.splice(0));
-      acc -= TICK;
+  // Alone, a window stops time; in co-op nothing waits for one player's window (01-2).
+  const running = mode === 'play' || role !== 'solo';
+  if (running) {
+    if (mode === 'play') sendHeldInput();
+    if (role === 'guest' && guest) {
+      // The guest never steps the game: it shows what the host confirmed, and each change restarts the blend.
+      guest.since += dt;
+      prev = guest.prev;
       handleEvents();
+    } else {
+      acc += dt;
+      while (acc >= TICK) {
+        prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
+        // The host's own commands and the guests' go through one queue, in one order, once per tick.
+        step(world, host ? host.gather(queue.splice(0)) : queue.splice(0));
+        if (host) hostSend();
+        acc -= TICK;
+        handleEvents();
+      }
     }
     if (now - lastSave > 30000) {
       writeSave();
@@ -963,9 +1431,11 @@ function frame(now: number) {
     watchFirstGoal();
     tellSales();
   } else acc = 0;
+  coopTick(now);
   void watchSession(now);
-  const a = mode === 'play' ? acc / TICK : 1;
-  const pos = world.s.players.map((p, i) => ({ x: prev[i].x + (p.x - prev[i].x) * a, y: prev[i].y + (p.y - prev[i].y) * a }));
+  const a = role === 'guest' && guest ? guest.alpha() : mode === 'play' || role === 'host' ? acc / TICK : 1;
+  let pos = world.s.players.map((p, i) => ({ x: (prev[i] ?? p).x + (p.x - (prev[i] ?? p).x) * a, y: (prev[i] ?? p).y + (p.y - (prev[i] ?? p).y) * a }));
+  if (role === 'guest') pos = predictOwn(pos, dt);
   const t = now / 1000;
   if (mode === 'build' && cursor) {
     const r = canPlace(world, cursor.kind, cursor.x, cursor.y);
@@ -981,9 +1451,9 @@ function frame(now: number) {
     area: areaPick ? { cursor: { x: areaPick.x, y: areaPick.y }, rect: pickedArea(), info: pickedArea() ? areaInfo(world.s, pickedArea()!) : null } : null,
     interact: act.b,
     post: act.post,
-    me: PID,
-    // Solo play shows no name tags (board 02); the arrival shows mine for a moment (board 23).
-    names: [now < namesUntil ? account?.nickname ?? '' : ''],
+    me: myPid,
+    // Solo play shows no name tags (board 02); the arrival shows mine for a moment (board 23). In co-op everyone has one (board 68).
+    names: role === 'solo' ? [now < namesUntil ? account?.nickname ?? '' : ''] : world.s.players.map((p) => roster?.seats.find((s) => s.pid === p.id)?.name ?? ''),
   });
   while (sales.length && sales[0].t < world.s.time - 60) sales.shift();
   updateHud(world, sales.reduce((n, x) => n + x.amount, 0));
@@ -997,13 +1467,13 @@ function frame(now: number) {
   // With the guide off only the trigger marks stay; the pause menu keeps its keys so it can be turned back on.
   show('keys', hints || mode === 'pause');
   tickNotices();
-  if (mode === 'shop' || mode === 'factory' || mode === 'chart') refreshPanels();
+  if (mode === 'shop' || mode === 'factory' || mode === 'chart' || mode === 'coop') refreshPanels();
   requestAnimationFrame(frame);
 }
 
 // Debug hook for automated checks: ?debug exposes the world and the signed-in account.
 if (new URLSearchParams(location.search).has('debug')) {
-  Object.assign(window, { saltway: { get world() { return world; }, get mode() { return mode; }, queue, step, flush: flushPaused } });
+  Object.assign(window, { saltway: { get world() { return world; }, get mode() { return mode; }, get role() { return role; }, get pid() { return myPid; }, get roster() { return roster; }, get link() { return link; }, get guest() { return guest; }, get host() { return host; }, queue, step, flush: flushPaused } });
 }
 
 void document.fonts?.load('13px Galmuri11').catch(() => undefined);

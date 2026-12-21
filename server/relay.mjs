@@ -172,15 +172,16 @@ export class Relay {
         if (!room || !host) return this.err(conn, 'forbidden');
         if (m.t === 'patch' && text.length > MAX_HOST_PATCH) return this.bad(conn, 'proto');
         if (m.t === 'full' && m.to !== undefined) {
-          const to = this.connOf(room, m.to);
-          if (to) to.send(text);
+          const s = room.seats.get(m.to);
+          const to = this.connOfSeat(s);
+          if (to && to.send(text)) s.synced = true;
           return;
         }
         for (const s of room.seats.values()) {
           if (s.pid === 1) continue;
-          const c = this.connOf(room, s.pid);
-          // A seat that has not applied the record yet takes the full record only, not the changes before it.
-          if (c && (s.ready || m.t === 'full')) c.send(text);
+          const c = this.connOfSeat(s);
+          // Changes only make sense after the record they build on: a seat gets them once it has been sent one.
+          if (c && s.synced) c.send(text);
         }
         return;
       }
