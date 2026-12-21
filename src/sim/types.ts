@@ -150,7 +150,7 @@ export interface Derived {
   byId: Map<number, Building>;
 }
 
-export type GameEvent =
+export type GameEvent = (
   | { type: 'hit'; k: number }
   | { type: 'break'; k: number; n: number; dropped: boolean; bonus?: number }
   | { type: 'absorb'; n: number }
@@ -190,7 +190,11 @@ export type GameEvent =
   | { type: 'pan'; n: number }
   | { type: 'boat'; launched: boolean }
   | { type: 'sail'; pid: number; to: 'main' | 'tide' }
-  | { type: 'equip'; key: GearKey; on: boolean };
+  | { type: 'equip'; key: GearKey; on: boolean }
+) & {
+  /** The player whose command caused this, set by the sim when it applies commands; absent for what the world does by itself. */
+  by?: number;
+};
 
 export interface World {
   s: SimState;

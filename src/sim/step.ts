@@ -9,9 +9,9 @@ import {
   workersTick, wornTier, type Area, type ModLine, type Role,
 } from './market';
 import { equip, isleWalkable, postInteract, postTick, sail, speedOf, track, type GearKey } from './post';
-import { DX, DY, T, type Building, type Dir, type Player, type Segment, type World } from './types';
+import { DX, DY, T, type Building, type Dir, type GameEvent, type Player, type Segment, type World } from './types';
 import {
-  accepts, bucketOf, buildingAt, canPlace, capacity, emptyInv, findInteract, freshHist, hitTime, idx, inBounds, invTotal, isWaterType, outlets, rebuild,
+  accepts, bucketOf, buildingAt, canPlace, capacity, emptyInv, findInteract, freshHist, hitTime, idx, inBounds, invTotal, isWaterType, newPlayer, outlets, rebuild,
 } from './world';
 
 /** Every change to the world arrives as a command, so co-op can feed the same queue later (GDD 26). */
@@ -36,7 +36,9 @@ export type Command =
   | { t: 'area'; pid: number; area: Area }
   | { t: 'areaAuto'; pid: number }
   | { t: 'modBuy'; pid: number; line: ModLine }
-  | { t: 'modEquip'; pid: number; line: ModLine };
+  | { t: 'modEquip'; pid: number; line: ModLine }
+  /** Co-op: the host seats a newcomer inside the ordered queue. Never accepted from the network. */
+  | { t: 'seat'; pid: number };
 
 const FOOT_W = 0.3; // half width of the feet box
 const FOOT_H = 0.2; // half height of the feet box
@@ -136,6 +138,10 @@ export function timeLeft(w: World, k: number, p?: Player): number {
 }
 
 function apply(w: World, c: Command) {
+  if (c.t === 'seat') {
+    if (!player(w, c.pid)) w.s.players.push(newPlayer(c.pid, w.s.players.length));
+    return;
+  }
   const p = player(w, c.pid);
   if (!p) return;
   const { s } = w;
@@ -718,7 +724,10 @@ function updateGoals(w: World) {
 export function applyCommands(w: World, commands: Command[]) {
   for (const c of commands) {
     const before = PURCHASES.has(c.t) ? kindsOwned(w) : -1;
+    const made = w.events.length;
     apply(w, c);
+    // Say whose command it was, so a refusal or a personal notice reaches only that player in co-op.
+    for (let i = made; i < w.events.length; i++) (w.events[i] as GameEvent).by ??= c.pid;
     if (before === 0 && kindsOwned(w) > 0) w.events.push({ type: 'notebook' }); // the first purchase opens the notebook (GDD 33)
   }
   if (w.dirty) rebuild(w);

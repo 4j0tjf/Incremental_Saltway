@@ -10,9 +10,10 @@ import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player
 export const emptyInv = (): Inv => ({ salt: 0, brick: 0 });
 export const invTotal = (v: Inv) => v.salt + v.brick;
 
-export function newPlayer(id: number): Player {
+export function newPlayer(id: number, seat = 0): Player {
   const p: Player = {
-    id, x: START.x, y: START.y, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0, at: 'main', track: 0,
+    // Newcomers arrive in a line along the dock, so nobody stands exactly on someone else.
+    id, x: START.x, y: START.y + 0.7 * seat, face: 1, inv: emptyInv(), moveX: 0, moveY: 0, scraping: false, narrow: false, stuck: false, yieldAcc: 0, at: 'main', track: 0,
     inDock: false, sell: newSell(), mod: null, rake: newRake(),
   };
   // Arriving on the dock is not walking into it (GDD 37).
@@ -112,8 +113,15 @@ export function allDecor(s: SimState) {
   return [...s.decor, ...postProps(s).filter((o) => !taken(o))];
 }
 
-/** Rebuild everything derived from the saved state: occupancy and canal segments. */
-export function rebuild(w: World) {
+/** A world around a state that is already settled, such as the host's record in co-op: nothing in the state changes. */
+export function worldFromState(s: SimState): World {
+  const w: World = { s, d: emptyDerived(s), events: [], dirty: false };
+  derive(w);
+  return w;
+}
+
+/** Occupancy, decor blocks and canal segments, from the state alone. Leaves the state itself as it is. */
+export function derive(w: World) {
   const { s } = w;
   const d = emptyDerived(s);
   for (const b of s.buildings) {
@@ -128,8 +136,15 @@ export function rebuild(w: World) {
   for (const b of s.buildings) {
     if (b.kind !== 'buoy') continue;
     d.segments.set(b.id, traceSegment(w, b.x, b.y, b.dir, b.id));
-    if (!s.flows[b.id]) s.flows[b.id] = { items: [], cool: 0, blocked: false };
   }
+}
+
+/** Rebuild everything derived from the saved state: occupancy and canal segments. */
+export function rebuild(w: World) {
+  const { s } = w;
+  derive(w);
+  const d = w.d;
+  for (const b of s.buildings) if (b.kind === 'buoy' && !s.flows[b.id]) s.flows[b.id] = { items: [], cool: 0, blocked: false };
   // Drop flows of buoys that no longer exist; their cargo goes to the recovery box (GDD 12).
   for (const key of Object.keys(s.flows)) {
     const id = Number(key);

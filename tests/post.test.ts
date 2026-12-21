@@ -73,7 +73,7 @@ describe('notebook and letters at 흰부두 (GDD 33)', () => {
     events(w);
     step(w, [E]);
     expect(isDone(w.s, 1)).toBe(true);
-    expect(w.events).toContainEqual({ type: 'stamp', id: 1, count: 1 });
+    expect(w.events).toContainEqual(expect.objectContaining({ type: 'stamp', id: 1, count: 1 }));
     expect(isleMission(w.s)).toBe(25);
     expect(missionLock(w.s, 2)).toBeNull();
     expect(missionLock(w.s, 3)).toBe('첫 자동 매출 후');
@@ -215,7 +215,7 @@ describe('물때섬 sluices (GDD 34)', () => {
     step(w, [E]);
     expect(i.tide).toBe('high');
     expect(i.pans).toEqual([true, true, true]);
-    expect(w.events).toContainEqual({ type: 'stamp', id: 25, count: 2 });
+    expect(w.events).toContainEqual(expect.objectContaining({ type: 'stamp', id: 25, count: 2 }));
     expect(isleMission(w.s)).toBe(26);
   });
 
