@@ -13,6 +13,9 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.mjs';
+import { Relay } from './relay.mjs';
+import { Rooms } from './rooms.mjs';
+import { attachWebSocket } from './ws.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(process.env.SALTWAY_DIST ?? join(HERE, '..', 'dist'));
@@ -176,7 +179,7 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
     createReadStream(file).pipe(res);
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://local');
     if (url.pathname.startsWith('/api/')) {
       api(req, res, url.pathname.slice(5)).catch(() => json(res, 500, { error: 'server' }));
@@ -188,6 +191,31 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
     }
     serveFile(req, res, url.pathname);
   });
+
+  // Co-op: the same session cookie opens /ws, but only for an account that has a nickname (01-1).
+  const rooms = new Rooms({ now });
+  const relay = new Relay({ rooms, now });
+  const sockets = attachWebSocket(server, {
+    path: '/ws',
+    admit: (req) => {
+      const s = sessionOf(req);
+      const a = s && store.get(s.id);
+      return a && a.nickname ? view(a) : null;
+    },
+    accept: (conn, account) => relay.accept(conn, account),
+  });
+  // Seats and rooms whose grace period ended; connections that stopped answering are cut.
+  const timer = setInterval(() => {
+    relay.sweep();
+    for (const c of sockets.conns) {
+      if (Date.now() - c.lastSeen > 60000) c.terminate();
+      else c.ping();
+    }
+  }, 5000);
+  timer.unref();
+  server.on('close', () => clearInterval(timer));
+  server.coop = { rooms, relay };
+  return server;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
