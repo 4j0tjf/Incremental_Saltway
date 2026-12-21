@@ -159,6 +159,8 @@ let joinAt = 0;
 let joinCode = '';
 /** Host: seats that were just added or asked again, to be sent the whole record after this tick. */
 const sendFull = new Set<number>();
+/** When each seat was last sent the whole record. */
+const fullAt = new Map<number, number>();
 let heldMove = { mx: 0, my: 0 };
 let ownRender: { x: number; y: number } | null = null;
 let lastResync = 0;
@@ -244,6 +246,7 @@ function leaveCoop(why: 'closed' | 'replaced' | 'sync' | null, tell = true) {
   stale = false;
   ownRender = null;
   sendFull.clear();
+  fullAt.clear();
   emptyQueue();
   prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
   toldWater = world.s.stats.removed > 0;
@@ -299,7 +302,7 @@ function finishJoin() {
   toldWater = true;
   setMode('play');
   const hostName = roster?.seats[0]?.name ?? '방장';
-  notice('ok', `${hostName}의 군도에 참가했어요`, '내 짐과 비축은 나만의 것이고, 자금과 설비는 모두의 것이에요.', { icon: 'flag', ms: 4200 });
+  notice('ok', `${hostName}의 군도에 참가했어요`, '자금과 설비는 모두의 것이에요.', { icon: 'flag', ms: 4200 });
 }
 
 function coopMessage(m: Record<string, unknown> & { t: string }) {
@@ -328,6 +331,7 @@ function coopMessage(m: Record<string, unknown> & { t: string }) {
       if (m.op === 'join' && role === 'host' && host) {
         emit({ t: 'seat', pid: m.pid as number });
         sendFull.add(m.pid as number);
+        fullAt.set(m.pid as number, performance.now());
         notice('ok', `${name} 님이 원정대에 합류했어요.`, '', { icon: 'flag', ms: 3600 });
         sfx.play('bell');
       } else if (m.op === 'leave') notice('info', `${name} 님이 원정대를 떠났어요.`, '', { icon: 'flag', ms: 3000 });
@@ -338,9 +342,16 @@ function coopMessage(m: Record<string, unknown> & { t: string }) {
     case 'cmd':
       if (role === 'host' && host) host.receive(world, m.pid as number, m.seq as number, m.c);
       return;
-    case 'resync':
-      if (role === 'host') sendFull.add(m.pid as number);
+    case 'resync': {
+      // A guest that asks over and over must not make the host send 26 KB a tick: one record a second per seat.
+      const pid = m.pid as number;
+      const now = performance.now();
+      if (role === 'host' && now - (fullAt.get(pid) ?? -1e9) >= 1000) {
+        fullAt.set(pid, now);
+        sendFull.add(pid);
+      }
       return;
+    }
     case 'full': {
       if (!guest) return;
       const r = guest.applyFull(m as unknown as Full);

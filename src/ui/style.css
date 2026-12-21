@@ -485,3 +485,5 @@ small { font-size: 13px; }
 #modal .tag.red { background: var(--stop); }
 #loctag.coop { background: #126254; }
 #loctag.lag { background: #b8651f; }
+#modal .cobtns .btn:not(.go) { background: #f5be6e; color: #3c2214; border-color: #7a4423; box-shadow: inset 0 3px #fbd89a, inset 0 -4px #cf8f48, 0 3px #a46636; }
+#modal .conote.warn { color: #a8381f; }
