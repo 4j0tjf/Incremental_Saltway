@@ -3,7 +3,7 @@
 import { hitInterval } from '../sim/data';
 import {
   GEAR, GEAR_LIST, gearSlots, ISLE_MISSIONS, isDone, isleMission, LETTERS, MILESTONES, missionBar, missionHint, missionLock, MISSIONS, missionSteps,
-  notebookOpen, routeOpen, STAMP_TOTAL, stamps, type MissionId,
+  notebookOpen, routeOpen, STAMP_TOTAL, stamps, trackedMission, type MissionId,
 } from '../sim/post';
 import type { Player, World } from '../sim/types';
 import { capacity } from '../sim/world';
@@ -66,13 +66,6 @@ export function renderNotebook(w: World, sel: number, me: Player) {
         ${btn}
       </div>
     </div>`);
-}
-
-/** The mission the tracker shows: the island's while on it, else the one this player follows. */
-export function trackedMission(w: World, me: Player): MissionId | null {
-  if (me.at === 'tide') return isleMission(w.s);
-  const id = me.track as MissionId;
-  return id && !isDone(w.s, id) ? id : null;
 }
 
 /**

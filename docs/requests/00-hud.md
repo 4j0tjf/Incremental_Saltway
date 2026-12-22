@@ -1,6 +1,6 @@
 # 00　우측 퀘스트 창과 하단 키 안내 접기
 
-**P0 · 개발 1순위 · 구현 대기**　이 작업을 먼저 검증하고 [협동 01의 남은 시험과 보완](results/01-prototype.md)을 진행한다. 이미 구현한 협동 기능과 01~05 번호는 유지한다.
+**P0 · 개발 1순위 · 구현 완료**　[실행 결과](results/00-hud.md)를 남겼다. 다음은 [협동 01의 남은 시험과 보완](results/01-prototype.md)이다. 이미 구현한 협동 기능과 01~05 번호는 유지한다.
 
 [개발 순서](README.md) · [GDD 23절](../Saltway_GDD.html#hud-fold) · [조작 시안](../../design/hud.html#208) · [인수 시험 H01~H06](acceptance.md#hud-tests)
 

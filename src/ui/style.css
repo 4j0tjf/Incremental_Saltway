@@ -48,7 +48,9 @@ small { font-size: 13px; }
 .bar.green i { background: #59b36b; }
 
 /* Key bar: paper in play (board 23), dark brown under a window (boards 11, 12, 18). */
-#keys { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; white-space: nowrap; }
+#bottom { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 7; }
+#keys { position: relative; display: flex; gap: 4px; padding: 6px; white-space: nowrap; }
+#bottom.foldable #keys { padding-right: 66px; }
 #keys > span { padding: 4px 10px; font-size: 15px; border: 2px solid transparent; }
 #keys > span.on { border-color: var(--pick); background: #fff1c9; }
 #keys img { width: 20px; height: 20px; vertical-align: -4px; margin-right: 4px; }
@@ -103,7 +105,6 @@ small { font-size: 13px; }
 #modal { left: 50%; top: 50%; transform: translate(-50%, -52%); width: 820px; padding: 20px 30px 24px; background: #ffedbe; }
 /* A window dims the world, the HUD and any notices behind it; the key guide stays bright (boards 11, 12, 18, 19). */
 #modal:not(.hidden) { z-index: 6; box-shadow: inset 0 0 0 3px #c57935, inset 0 0 0 6px #ffd27b, inset 0 0 0 8px #fff5ba, 0 6px 0 #4e2217, 0 10px 0 rgba(39, 21, 36, 0.3), 0 0 0 3000px rgba(24, 14, 10, 0.45); }
-#keys { z-index: 7; }
 #modal.pause, #modal.complete, #modal.guide { width: 736px; }
 #modal.chart { width: 1226px; padding: 22px 28px 24px; }
 #modal h4 { margin: 14px 0 6px; font-size: 18px; }
@@ -353,8 +354,12 @@ small { font-size: 13px; }
 #login .keyguide .key:first-child { margin-left: 0; }
 
 /* ── post office (boards 27–30, 34, 35) ── */
-#side { position: absolute; right: 20px; bottom: 84px; width: 340px; display: flex; flex-direction: column; gap: 10px; }
-#side > .frame { position: relative; right: auto; bottom: auto; width: auto; }
+#side { position: absolute; right: 20px; bottom: 88px; width: 340px; display: flex; flex-direction: column; align-items: flex-end; }
+/* With very large text the stack scrolls inside itself instead of running up under the stamp and sale lines (00-1). */
+#cards { width: 100%; display: flex; flex-direction: column; gap: 10px; max-height: 580px; overflow-y: auto; padding-bottom: 4px; margin-bottom: -4px; scrollbar-width: thin; scrollbar-color: #a9784a transparent; }
+#cards > .frame { position: relative; right: auto; bottom: auto; width: auto; }
+/* The first card on show leaves room for the fold arrow in its corner (00-1). */
+#cards > .lead h3 { padding-right: 46px; word-break: keep-all; }
 #track h3 { margin: 0 0 6px; font-size: 18px; display: flex; gap: 8px; align-items: center; }
 #track .line { display: flex; justify-content: space-between; font-size: 15px; margin-top: 8px; }
 #track .hint { font-size: 15px; color: var(--brown); }
@@ -487,3 +492,29 @@ small { font-size: 13px; }
 #loctag.lag { background: #b8651f; }
 #modal .cobtns .btn:not(.go) { background: #f5be6e; color: #3c2214; border-color: #7a4423; box-shadow: inset 0 3px #fbd89a, inset 0 -4px #cf8f48, 0 3px #a46636; }
 #modal .conote.warn { color: #a8381f; }
+
+/* ── 00 fold: the quest cards and the key guide fold apart (boards 208–213) ── */
+.fold { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 52px; height: 52px; padding: 0 14px;
+  font: inherit; font-size: 17px; font-weight: 700; white-space: nowrap; cursor: pointer; color: var(--ink); background: #ffc35e;
+  border: 3px solid var(--ink); border-radius: 5px; box-shadow: inset 0 0 0 2px #fff3cf, inset 0 -5px #e7ab5d, 0 4px rgba(0, 0, 0, 0.25); }
+.fold:hover { background: #ffdf8c; }
+.fold:focus-visible { background: #ffdf8c; outline: 3px solid #0c514d; outline-offset: 2px; }
+.fold:active { box-shadow: inset 0 0 0 2px #fff3cf, inset 0 4px #df893f, 0 2px rgba(0, 0, 0, 0.25); }
+/* The click area reaches 44px on screen even when the stage is scaled down (--fold-pad is set in main.ts). */
+.fold::before { content: ''; position: absolute; inset: var(--fold-pad, 0px); }
+.fold[aria-expanded='true'] { position: absolute; z-index: 1; }
+.fold[aria-expanded='true']::after { content: attr(aria-label); position: absolute; top: -43px; right: 0; display: none; padding: 5px 10px; border-radius: 4px;
+  background: #42251b; color: #fff3ca; font-size: 15px; font-weight: 400; pointer-events: none; }
+.fold[aria-expanded='true']:is(:hover, :focus-visible)::after { display: block; }
+#questfold { align-self: flex-end; }
+#questfold[aria-expanded='true'] { right: -1px; top: -1px; }
+#guidefold[aria-expanded='true'] { right: 0; top: 0; bottom: 0; height: auto; }
+.fold .arrow { display: inline-block; width: 14px; height: 14px; border: solid currentColor; border-width: 0 5px 5px 0; transform: rotate(-45deg); margin-right: 3px; }
+#questfold[aria-expanded='false'] .arrow { transform: rotate(135deg); margin: 0 0 0 3px; }
+#guidefold .arrow { transform: rotate(45deg); margin: 0 0 5px; }
+#guidefold[aria-expanded='false'] .arrow { transform: rotate(225deg); margin: 5px 0 0; }
+.fold img { width: 25px; height: 25px; }
+.fold .update { background: #a2391b; color: #fff9da; padding: 2px 7px; border-radius: 3px; font-size: 15px; font-weight: 400; }
+.fold .keyboard { display: inline-block; position: relative; width: 26px; height: 18px; border: 2px solid var(--ink); border-radius: 2px; background: #fff0bb; }
+.fold .keyboard::before, .fold .keyboard::after { content: ''; position: absolute; background: var(--ink); left: 2px; top: 2px; width: 3px; height: 2px; box-shadow: 5px 0, 10px 0, 15px 0, 0 4px, 5px 4px, 10px 4px, 15px 4px; }
+.fold .keyboard::after { width: 12px; top: 10px; left: 5px; box-shadow: none; }

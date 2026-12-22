@@ -218,6 +218,13 @@ export const isDone = (s: SimState, id: number) => s.post.done.includes(id);
 export const stamps = (s: SimState) => s.post.done.length;
 export const routeOpen = (s: SimState) => isDone(s, 1);
 
+/** The mission the tracker shows: the island's while on it, else the one this player follows. */
+export function trackedMission(w: World, me: Player): MissionId | null {
+  if (me.at === 'tide') return isleMission(w.s);
+  const id = me.track as MissionId;
+  return id && !isDone(w.s, id) ? id : null;
+}
+
 /** Why a mission cannot start yet, or null (GDD 33: 01 at once, 02 and 03 after 01, 03 also after the first auto sale). */
 export function missionLock(s: SimState, id: MissionId): string | null {
   if (!notebookOpen(s)) return '첫 강화 후';

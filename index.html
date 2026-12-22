@@ -26,11 +26,17 @@
   <div id="stamps" class="frame row hud hidden"></div>
   <div id="tide" class="frame row hud"></div>
   <div id="side" class="hud">
-    <div id="goal" class="frame"></div>
-    <div id="track" class="frame hidden"></div>
-    <div id="ledger" class="frame hidden"></div>
+    <div id="cards">
+      <div id="goal" class="frame"></div>
+      <div id="track" class="frame hidden"></div>
+      <div id="ledger" class="frame hidden"></div>
+    </div>
+    <button id="questfold" class="fold" type="button" aria-controls="cards" aria-expanded="true"></button>
   </div>
-  <div id="keys" class="frame hud"></div>
+  <div id="bottom" class="hud">
+    <div id="keys" class="frame"></div>
+    <button id="guidefold" class="fold" type="button" aria-controls="keys" aria-expanded="true"></button>
+  </div>
   <div id="toast" aria-live="polite"></div>
   <div id="sheet" class="frame hidden"></div>
   <div id="modal" class="frame hidden"></div>

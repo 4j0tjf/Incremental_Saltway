@@ -21,6 +21,8 @@ import {
 } from './ui/hud';
 import { newShop, recommendedUpgrade, renderShop, shopClick, shopMove, shopPress, shopTab, type DockSale, type ShopResult, type ShopState } from './ui/shop';
 import { LoginScreen } from './ui/login';
+import { HudFold, foldKeyOf, type FoldContext } from './ui/fold';
+import { paintFold, typingTarget, visibleCards } from './ui/foldView';
 
 const ICON_NAMES = ['anchor', 'bolt', 'box', 'brick', 'buoy', 'chart', 'clock', 'coin', 'dock', 'factory', 'flag', 'gear', 'hammer', 'press', 'pump', 'rake', 'salt', 'wave'];
 const icons: Icons = {};
@@ -32,7 +34,12 @@ for (const n of ICON_NAMES) {
 loadArt('art/');
 
 const stage = document.getElementById('stage')!;
-const fit = () => document.documentElement.style.setProperty('--s', String(Math.min(innerWidth / VIEW_W, innerHeight / VIEW_H)));
+const fit = () => {
+  const k = Math.min(innerWidth / VIEW_W, innerHeight / VIEW_H);
+  document.documentElement.style.setProperty('--s', String(k));
+  // The fold buttons are 52 stage pixels tall: past a small window their click area grows to stay at 44 on screen (00-1).
+  document.documentElement.style.setProperty('--fold-pad', `${-Math.max(0, Math.ceil((44 / k - 46) / 2))}px`);
+};
 addEventListener('resize', fit);
 fit();
 
@@ -86,6 +93,14 @@ const saleSums: Record<'sale' | 'crew', { salt: number; amount: number; since: n
 /** The bottom key guide; on by default, kept per account on this device (GDD 23, board 18). */
 let hints = true;
 const hintsKey = () => `saltway.keys.${account?.id ?? 'guest'}`;
+/** 00: which of the right cards and the key guide are folded, per account on this device. */
+let foldStore: Storage | null = null;
+try {
+  foldStore = localStorage;
+} catch {
+  /* no storage here: the choice lasts for the visit */
+}
+const fold = new HudFold(foldStore);
 let pauseSel = 0;
 let notebookSel = 0;
 let islesSel = 0;
@@ -116,6 +131,7 @@ function enterGame(a: Account) {
   } catch {
     hints = true;
   }
+  fold.load(a.id);
   const saved = readSave();
   world = saved?.world ?? createWorld();
   prev = world.s.players.map((p) => ({ x: p.x, y: p.y }));
@@ -957,6 +973,22 @@ modalEl.addEventListener('contextmenu', (e) => {
   } else setMode('play');
 });
 
+// ── fold buttons (00-1): the arrow or tab in the corner does what [ and ] do ──
+/** What the fold logic needs to know right now. */
+function foldContext(): FoldContext {
+  return { mode, hints, hasCards: visibleCards(me().at === 'tide').any };
+}
+function toggleFold(id: 'quest' | 'guide') {
+  fold.toggle(id, account?.id);
+}
+for (const [btn, id] of [['questfold', 'quest'], ['guidefold', 'guide']] as const) {
+  document.getElementById(btn)!.addEventListener('click', (e) => {
+    toggleFold(id);
+    // After a mouse click give the keyboard back to the game: Space and Enter must not press the button again.
+    if (e.detail) (e.currentTarget as HTMLElement).blur();
+  });
+}
+
 /** The corner button for the shop: 상점 열기 on the dock, 현장 상점 once the first sale is done (GDD 37). */
 const shopBtn = document.getElementById('shopbtn')!;
 shopBtn.addEventListener('click', () => {
@@ -1118,6 +1150,12 @@ addEventListener('keydown', (e) => {
   const typing = mode === 'coop' && coopUi.v === 'code';
   if (typing) {
     coopKey(e);
+    return;
+  }
+  // [ folds the quest cards, ] the key guide: first press only, plain keys only (00-1).
+  const foldId = foldKeyOf({ code, repeat: e.repeat, isComposing: e.isComposing, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey, typing: typingTarget(e.target) }, foldContext());
+  if (foldId) {
+    toggleFold(foldId);
     return;
   }
   if (code === 'KeyM' && !e.repeat) {
@@ -1476,7 +1514,10 @@ function frame(now: number) {
   };
   renderKeys(mode, held.has('KeyF'), mode === 'play' && !keyCtx.isle ? widthLabel() : null, keyCtx);
   // With the guide off only the trigger marks stay; the pause menu keeps its keys so it can be turned back on.
-  show('keys', hints || mode === 'pause');
+  // Folded or open, the quest cards and the key bar are painted from what fold.ts decides (00-1, 00-2).
+  fold.watch(world, me());
+  const cards = visibleCards(me().at === 'tide');
+  paintFold(fold.view({ mode, hints, hasCards: cards.any }), fold.unread, cards.lead);
   tickNotices();
   if (mode === 'shop' || mode === 'factory' || mode === 'chart' || mode === 'coop') refreshPanels();
   requestAnimationFrame(frame);
