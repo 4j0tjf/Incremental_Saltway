@@ -1,6 +1,18 @@
-# 소금길 디자인 · 217장
+# 소금길 디자인 · 223장
 
-기존 170장에 항해 수첩과 추가안 비교 33장, 협동 연결과 거래 14장을 더했다. 아래 번호를 누르면 해당 시안을 원본 크기로 볼 수 있다.
+기존 170장에 항해 수첩과 추가안 비교 33장, 협동 연결과 거래 14장, 화면 접기 6장을 더했다. 아래 번호를 누르면 해당 시안을 원본 크기로 볼 수 있다.
+
+## P0 1순위 · 화면 가림 해소
+
+[개발 요청 00](../docs/requests/00-hud.md) · [조작 시안](hud.html#208) · [시험 기준](../docs/requests/acceptance.md#hud-tests)
+
+| 펼친 화면 | 두 곳을 접은 화면 |
+|---|---|
+| ![우측 카드와 키 안내](boards/208-hud.webp) | ![버튼 두 개만 남긴 화면](boards/211-hud.webp) |
+
+[208 퀘스트와 키 안내 펼침](boards/208-hud.webp) · [209 우측 퀘스트만 접기](boards/209-hud.webp) · [210 하단 키 안내만 접기](boards/210-hud.webp) · [211 두 영역 모두 접기](boards/211-hud.webp) · [212 접힌 퀘스트에 의뢰 갱신 표시](boards/212-hud.webp) · [213 설정에서 하단 키 안내 끄기](boards/213-hud.webp)
+
+## 주요 화면
 
 | [협동 초대](boards/64-atlas.webp) | [우측 염천 진단](boards/99-atlas.webp) |
 | --- | --- |
@@ -8,7 +20,7 @@
 | [갈대만 직조 라인](boards/157-atlas.webp) | [여덟 항구 해도](boards/140-atlas.webp) |
 | ![천 생산](boards/157-atlas.webp) | ![항구 해도](boards/140-atlas.webp) |
 
-## 다음 구현 · 두 명의 첫 거래
+## 협동 · 두 명의 첫 거래
 
 [개발 요청서](../docs/requests/01-prototype.md) · [협동 화면](atlas.html#197) · [인수 시험](../docs/requests/acceptance.md)
 
@@ -28,6 +40,7 @@
 저장소를 내려받고 폴더를 유지한 채 브라우저에서 연다.
 
 - [review.html](review.html)에서 번호나 제목으로 전체 시안을 검색한다.
+- [hud.html](hud.html)에서 208~213번을 확인한다. 화살표나 탭을 누르거나 `[`로 퀘스트, `]`로 하단 안내를 전환한다.
 - [atlas.html](atlas.html)에서 63~160번과 194~207번을 조작한다. E로 진행하고 Esc로 이전 장면으로 돌아간다. ←와 →는 번호 순서로 이동한다. 초대 코드 `TIDE24`는 참가 성공, `FULL04`는 정원 초과다. 다른 코드는 오류를 표시한다.
 - [deck.html](deck.html)에서 161~193번을 확인한다. T 연구, I 재고, P 장비, Y 통계, Tab 해도, K 도감, H 평면 보기다. [비교안](../docs/review/Saltway-v11-review.html)의 가격·일꾼 인계·준설·오프라인 진입은 검토 후보이며 단계별 요청서에서 적용 여부를 구분했다.
 - [market.html](market.html)에서는 마우스로 상점과 일꾼을, [post.html](post.html)에서는 등대 우편국을 확인한다. [motion.html](motion.html)에는 캐릭터와 설비의 동작이 있다.

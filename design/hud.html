@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소금길 · 흰부두 화면 정리</title>
+<link rel="stylesheet" href="source/hud.css">
+<body>
+<header>
+  <h1>소금길 <span> / </span> 화면 정리</h1>
+  <nav aria-label="시안 선택">
+    <button data-id="208">둘 다 펼침</button><button data-id="209">퀘스트 접기</button>
+    <button data-id="210">키 안내 접기</button><button data-id="211">둘 다 접기</button>
+    <button data-id="212">의뢰 갱신</button><button data-id="213">안내 끄기</button>
+  </nav>
+</header>
+<main>
+  <div id="game">
+    <div id="scene" aria-hidden="true"></div>
+    <aside id="right">
+      <button id="quest" aria-controls="cards"></button>
+      <div id="cards">
+        <section class="frame">
+          <h2><img src="art/flag.svg" alt="">갈대만 수문 열기</h2>
+          <div>소금층 제거 <b>864 / 1,200</b></div><div class="bar"><i style="width:72%"></i></div>
+          <div>벽돌 납품 <b>36 / 60</b></div><div class="bar gold"><i style="width:60%"></i></div>
+        </section>
+        <section class="frame">
+          <h2><img src="art/post-mail.svg" alt="">갈매기의 샛길</h2>
+          <p id="hint"></p><div id="progress"></div><div class="bar"><i id="meter"></i></div>
+        </section>
+        <section class="frame">
+          <h2><img src="art/coin.svg" alt="">최근 1분 매출</h2>
+          <div>부두 진입 <b>+40원</b></div><div>정기 판매 <b>+20원</b></div>
+          <div>일꾼 2마리 <b>+12원</b></div><div>선적대 <b>0원</b></div>
+          <div class="sum">합계 <b>72원</b></div>
+        </section>
+      </div>
+    </aside>
+    <aside id="bottom">
+      <button id="guide" aria-controls="strip"></button>
+      <div id="strip" class="frame"></div>
+    </aside>
+  </div>
+</main>
+<footer>
+  <div><kbd>[</kbd> 퀘스트　<kbd>]</kbd> 키 안내　<span id="report" aria-live="polite"></span></div>
+  <div><button id="advance">의뢰 한 단계 진행</button> <button id="enable"></button> <button id="reset">초기화</button></div>
+</footer>
+<script src="source/hud.js"></script>
+</body></html>

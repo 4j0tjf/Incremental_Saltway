@@ -2,11 +2,12 @@
 
 소금층을 긁어 물길을 내고, 그 물길 위에 공장을 세우는 2D 3/4 탑다운 증분 게임입니다.
 
-- [개발 요청 순서와 완료 조건](docs/requests/README.md) · [첫 요청 · 두 PC에서 같은 흰부두 열기](docs/requests/01-prototype.md) · [시험 기록 양식](docs/requests/acceptance.md)
+- [개발 요청 순서와 완료 조건](docs/requests/README.md) · [P0 1순위 · 퀘스트와 키 안내 접기](docs/requests/00-hud.md) · [시험 기록 양식](docs/requests/acceptance.md)
 - 기획서: [`docs/Saltway_GDD.html`](docs/Saltway_GDD.html)
-- [전체 디자인 217장과 점검 항목 15개](design/ATLAS.md) · [픽셀 아트와 편집 원본](design/README.md)
+- [전체 디자인 223장과 점검 항목 15개](design/ATLAS.md) · [픽셀 아트와 편집 원본](design/README.md)
 - 내려받은 뒤 `design/review.html`에서 시안을 검색하고 `design/atlas.html`에서 협동과 공장, 재항해 화면을 조작할 수 있습니다. 197번에서 두 사람의 화면을 비교합니다. `design/deck.html`은 추가 시안 161~193번입니다. 시안에는 개발 예정인 기능과 압축기 3초 개선안도 포함됩니다.
-- 현재 빌드는 흰부두 1인 프로토타입입니다. **다음 개발 최우선 순위(P0)는 온라인 협동**입니다. [기획서 29~30절](docs/Saltway_GDD.html#s29)에 개발 순서와 검증 기준을 정리했습니다.
+- **개발 1순위(P0)**는 우측 퀘스트 창과 하단 키 안내를 따로 접고 펼치는 기능입니다. [펼침](design/boards/208-hud.webp) · [접힘](design/boards/211-hud.webp) · [조작 시안](design/hud.html)에서 확인할 수 있습니다. 아직 게임에 적용하기 전입니다.
+- 이어서 [협동 01의 남은 검증과 보완](docs/requests/results/01-prototype.md), 협동 MVP를 진행합니다. [기획서 29~30절](docs/Saltway_GDD.html#s29)에 개발 순서와 검증 기준을 정리했습니다.
 
 ## 로그인과 추가 디자인
 
