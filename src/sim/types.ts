@@ -1,5 +1,6 @@
 import type { BuildingKind, BuildKind, Item, UpgradeKey, Upgrades } from './data';
 import type { MarketState, ModLine, RakeState, Role, Source } from './market';
+import type { Purchase } from './ledger';
 import type { GearKey, PostState } from './post';
 
 /** Tile types. Positions are always whole tile coordinates (principle 1). */
@@ -132,6 +133,8 @@ export interface SimState {
   post: PostState;
   /** Dock sales, the periodic sale, salt workers and rake mods (GDD 37, 38). */
   market: MarketState;
+  /** Who bought what with the shared money, the latest 50 (ledger.ts). */
+  purchases: Purchase[];
 }
 
 export interface Segment {

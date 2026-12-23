@@ -160,12 +160,23 @@ async function leaveGame(message = '') {
 // ── co-op (docs/requests/01-prototype.md) ──
 // The host's browser runs the game; a guest shows what the host confirmed. Rooms and seats live on the server PC.
 type Role = 'solo' | 'host' | 'guest';
-type CoopAct = 'ok' | 'close' | 'leave' | 'retry';
+type CoopAct = 'ok' | 'close' | 'leave' | 'retry' | 'ledger';
 let role: Role = 'solo';
 let link: CoopLink | null = null;
 let host: CoopHost | null = null;
 let guest: CoopGuest | null = null;
 let roster: RoomView | null = null;
+/** When the room list last arrived, so a dropped seat's countdown can run between messages. */
+let rosterAt = 0;
+const setRoster = (r: RoomView | null) => {
+  roster = r;
+  rosterAt = performance.now();
+};
+/** A connection that dropped while I was in a room: the same seat is asked for again for as long as the server holds it. */
+const REJOIN_MS = 28000;
+let rejoin: { since: number; next: number; tries: number; busy: boolean; upAt: number } | null = null;
+let lastLock = 0;
+let lastCoopTick = 0;
 /** My own archipelago, held in memory while I am in someone's, and given back when I leave. */
 let personal: World | null = null;
 let coopUi: CoopView = { v: 'menu', sel: 1, offline: false, busy: false };
@@ -187,8 +198,11 @@ const coopCtx = () => ({
   role,
   pid: myPid,
   room: roster,
+  since: (performance.now() - rosterAt) / 1000,
   personal: { money: (personal ?? world).s.money, bag: invTotal((personal ?? world).s.players[0].inv), cap: capacity((personal ?? world).s) },
   demo: auth.kind === 'demo',
+  money: world.s.money,
+  purchases: world.s.purchases,
 });
 
 function openCoop() {
@@ -256,6 +270,7 @@ function leaveCoop(why: 'closed' | 'replaced' | 'sync' | null, tell = true) {
   host = null;
   guest = null;
   roster = null;
+  rejoin = null;
   pending = null;
   myPid = 1;
   setMe(1);
@@ -282,7 +297,7 @@ function emptyQueue() {
 function startHosting(room: RoomView) {
   personal = world;
   world = createWorld();
-  roster = room;
+  setRoster(room);
   role = 'host';
   myPid = 1;
   setMe(1);
@@ -325,12 +340,28 @@ function coopMessage(m: Record<string, unknown> & { t: string }) {
   switch (m.t) {
     case 'room': {
       const room = m.room as RoomView;
+      if (rejoin && role !== 'solo') {
+        // The server gave the same seat back: ask for the whole record, since changes went by while I was away.
+        rejoin = null;
+        setRoster(room);
+        if (role === 'guest') {
+          stale = true;
+          link?.send({ t: 'resync' });
+        } else {
+          for (const s of room.seats) if (s.pid !== 1 && s.online) {
+            sendFull.add(s.pid);
+            fullAt.set(s.pid, performance.now());
+          }
+        }
+        notice('ok', '다시 연결됐어요', role === 'guest' ? '기록을 받으면 구매도 다시 할 수 있어요.' : '', { icon: 'flag', ms: 3200 });
+        return;
+      }
       if (pending === 'create') {
         pending = null;
         startHosting(room);
       } else if (pending === 'join') {
         myPid = m.pid as number;
-        roster = room;
+        setRoster(room);
         guest = new CoopGuest();
         guest.pid = myPid;
         joinAt = performance.now();
@@ -338,11 +369,11 @@ function coopMessage(m: Record<string, unknown> & { t: string }) {
         // A seat I already held needs no announcement to the host, so ask for the record myself.
         if (m.again) link?.send({ t: 'resync' });
         refreshPanels();
-      } else roster = room;
+      } else setRoster(room);
       return;
     }
     case 'peer': {
-      roster = m.room as RoomView;
+      setRoster(m.room as RoomView);
       const name = String(m.name ?? '');
       if (m.op === 'join' && role === 'host' && host) {
         emit({ t: 'seat', pid: m.pid as number });
@@ -427,6 +458,8 @@ function askResync() {
 }
 
 function coopClosed(code: number) {
+  // Count the wait from the last time the server was heard, not from when the dead line was noticed.
+  const quiet = link?.silent() ?? 0;
   link = null;
   if (role === 'solo') {
     if (mode === 'coop' && (coopUi.v === 'joining' || coopUi.v === 'menu')) {
@@ -436,7 +469,38 @@ function coopClosed(code: number) {
     return;
   }
   void code;
-  leaveCoop('closed', false);
+  // Not a goodbye: the line went down. Keep the picture on screen and ask for the same seat again (30 s grace on the server).
+  if (rejoin) {
+    rejoin.upAt = 0;
+    rejoin.next = performance.now() + 700;
+    return;
+  }
+  const now = performance.now();
+  rejoin = { since: now - Math.min(quiet, 10000), next: now + 600, tries: 0, busy: false, upAt: 0 };
+  if (role === 'guest') stale = true;
+  notice('warn', '연결이 끊겼어요', role === 'guest' ? '다시 연결하는 중이에요. 그동안 구매는 잠시 막혀요.' : '다시 연결하는 중이에요. 참가자 화면은 잠시 멈춰요.', { icon: 'clock', ms: 5000 });
+}
+
+/** Once a frame while the line is down: try again with a growing pause, give up when the seat would be gone. */
+function rejoinTick(now: number) {
+  const r = rejoin;
+  if (!r || role === 'solo') return;
+  if (now - r.since > REJOIN_MS || (r.upAt && now - r.upAt > 3000)) {
+    // Out of time, or the line came back but the server has no seat for me any more (it was restarted, or the room closed).
+    leaveCoop('closed');
+    return;
+  }
+  if (r.busy || link || now < r.next) return;
+  r.busy = true;
+  void ensureLink().then((ok) => {
+    if (rejoin !== r) return;
+    r.busy = false;
+    if (ok) r.upAt = performance.now();
+    else {
+      r.tries++;
+      r.next = performance.now() + Math.min(4000, 700 * 2 ** r.tries);
+    }
+  });
 }
 
 /** Once a frame: the joining timeout, the chip, and the room list while the window is open. */
@@ -445,10 +509,18 @@ function coopTick(now: number) {
     coopUi = { v: 'fail', kind: 'sync', detail: '' };
   }
   const chip = document.getElementById('loctag')!;
-  const label = role === 'solo' ? '혼자 하기' : `협동 ${roster?.seats.length ?? 1}/${roster?.max ?? 4}`;
+  // Pongs arrive every 2 s: 8 s of nothing means the line is dead even if the socket has not noticed.
+  const woke = now - lastCoopTick > 2000; // a hidden tab draws no frames and its timers crawl: not a dead line
+  lastCoopTick = now;
+  if (role !== 'solo' && link?.open) {
+    if (woke) link.refresh();
+    else if (link.silent() > 8000) link.kill();
+  }
+  rejoinTick(now);
+  const label = role === 'solo' ? '혼자 하기' : rejoin ? '다시 연결 중…' : stale ? '기록 받는 중…' : `협동 ${roster?.seats.length ?? 1}/${roster?.max ?? 4}`;
   if (chip.textContent !== label) chip.textContent = label;
   chip.classList.toggle('coop', role !== 'solo');
-  chip.classList.toggle('lag', role !== 'solo' && (stale || (link?.rtt ?? 0) > 300));
+  chip.classList.toggle('lag', role !== 'solo' && (!!rejoin || stale || (link?.rtt ?? 0) > 300));
 }
 
 /** The guest's own walking is drawn a little ahead of the confirmed spot, and eased back to it (01-2). */
@@ -478,7 +550,16 @@ function predictOwn(pos: { x: number; y: number }[], dt: number) {
 function emit(c: Command) {
   if (role === 'guest') {
     // While the record is in doubt nothing but walking is sent, so no purchase runs on a stale picture (01-2).
-    if (!guest?.world || (stale && c.t !== 'input')) return;
+    if (!guest?.world) return;
+    if (stale && c.t !== 'input') {
+      // Say why the button did nothing, once in a while, instead of leaving the player guessing.
+      const t = performance.now();
+      if (t - lastLock > 2500) {
+        lastLock = t;
+        notice('warn', '잠시 기다려 주세요', rejoin ? '다시 연결하는 중이라 구매와 설치가 막혀 있어요.' : '기록을 다시 받는 중이라 구매와 설치가 막혀 있어요.', { icon: 'clock', ms: 2400 });
+      }
+      return;
+    }
     const seq = guest.next(c);
     if (seq !== null) link?.send({ t: 'cmd', seq, c });
     return;
@@ -502,6 +583,11 @@ function coopAct(act: CoopAct) {
   }
   if (act === 'leave') {
     leaveCoop(null);
+    return;
+  }
+  if (act === 'ledger') {
+    if (ui.v === 'room') coopUi = { v: 'ledger' };
+    refreshPanels();
     return;
   }
   if (act === 'retry') {
@@ -533,6 +619,10 @@ function coopAct(act: CoopAct) {
       return;
     case 'room':
       setMode('play');
+      return;
+    case 'ledger':
+      coopUi = { v: 'room' };
+      refreshPanels();
       return;
     case 'code':
       if (!ui.busy && ui.text.length === 6) void joinRoom(ui.text);
@@ -574,7 +664,11 @@ function coopKey(e: KeyboardEvent) {
     return;
   }
   if (code === 'KeyE' || code === 'Enter') coopAct('ok');
-  else if (code === 'Escape' || code === 'KeyC') coopAct('close');
+  else if (code === 'KeyL' && ui.v === 'room') coopAct('ledger');
+  else if ((code === 'Escape' || code === 'KeyC') && ui.v === 'ledger') {
+    coopUi = { v: 'room' };
+    refreshPanels();
+  } else if (code === 'Escape' || code === 'KeyC') coopAct('close');
 }
 
 // An invite code pasted into the box.

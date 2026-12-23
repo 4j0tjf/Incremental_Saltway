@@ -20,6 +20,8 @@ export interface Seat {
   name: string;
   online: boolean;
   ready: boolean;
+  /** Seconds the seat is still held while its connection is down. */
+  left?: number;
 }
 export interface RoomView {
   id: string;
@@ -169,6 +171,8 @@ export class CoopGuest {
     this.tick = m.tick;
     this.room = m.room;
     this.acked = m.acks?.[this.pid] ?? this.acked;
+    // A new screen for a seat that already ran commands (left and came back): the host would drop numbers it has seen.
+    this.seq = Math.max(this.seq, this.acked);
     this.release();
     this.prev = s.players.map((p) => ({ x: p.x, y: p.y }));
     this.since = 0;
@@ -253,6 +257,8 @@ export class CoopLink {
   private n = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   open = false;
+  /** When anything last arrived from the server: the pongs alone come every 2 s. */
+  private lastRx = performance.now();
 
   constructor(private url: string, private h: Handlers, private WS: typeof WebSocket = WebSocket) {}
 
@@ -292,6 +298,7 @@ export class CoopLink {
           return;
         }
         if (!m || typeof m.t !== 'string') return;
+        this.lastRx = performance.now();
         if (m.t === 'pong') {
           const at = this.pings.get((m as { n?: number }).n ?? -1);
           if (at !== undefined) {
@@ -311,14 +318,21 @@ export class CoopLink {
 
   /** Measure the round trip every few seconds while connected. */
   startPings(everyMs = 2000) {
-    const ping = () => {
-      const n = ++this.n;
-      this.pings.set(n, performance.now());
-      if (this.pings.size > 8) this.pings.delete(this.pings.keys().next().value as number);
-      this.send({ t: 'ping', n });
-    };
-    ping();
-    this.timer = setInterval(ping, everyMs);
+    this.ping();
+    this.timer = setInterval(() => this.ping(), everyMs);
+  }
+
+  private ping() {
+    const n = ++this.n;
+    this.pings.set(n, performance.now());
+    if (this.pings.size > 8) this.pings.delete(this.pings.keys().next().value as number);
+    this.send({ t: 'ping', n });
+  }
+
+  /** The tab was asleep and timers stood still: give the line a fresh 8 s to answer before calling it dead. */
+  refresh() {
+    this.lastRx = performance.now();
+    this.ping();
   }
 
   send(m: unknown): boolean {
@@ -331,6 +345,27 @@ export class CoopLink {
     this.open = false;
     if (this.timer) clearInterval(this.timer);
     this.ws?.close();
+  }
+
+  /** Milliseconds since the server last said anything. */
+  silent(): number {
+    return performance.now() - this.lastRx;
+  }
+
+  /**
+   * The line is dead although the socket never said so (wifi off, cable out: a browser can wait minutes for the close).
+   * Shut it and report it as closed, once, so the screen can start asking for its seat back.
+   */
+  kill() {
+    if (!this.open) return;
+    this.open = false;
+    if (this.timer) clearInterval(this.timer);
+    try {
+      this.ws?.close();
+    } catch {
+      /* already gone */
+    }
+    this.h.close(4000);
   }
 }
 

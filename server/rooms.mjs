@@ -54,7 +54,11 @@ export class Rooms {
       code: room.code,
       max: this.maxSeats,
       host: 1,
-      seats: [...room.seats.values()].sort((a, b) => a.pid - b.pid).map((s) => ({ pid: s.pid, name: s.name, online: s.online, ready: s.ready })),
+      seats: [...room.seats.values()].sort((a, b) => a.pid - b.pid).map((s) => ({
+        pid: s.pid, name: s.name, online: s.online, ready: s.ready,
+        // Seconds a dropped seat is still held (board 64 "연결 끊김"); 0 while connected.
+        left: s.online ? 0 : Math.max(0, Math.ceil((s.offlineAt + this.graceMs - this.now()) / 1000)),
+      })),
     };
   }
 

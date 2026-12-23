@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ES module without types
-import { createApp } from '../server/index.mjs';
+import { createApp, isSecure } from '../server/index.mjs';
 // @ts-expect-error plain ES module without types
 import { Store } from '../server/store.mjs';
 // @ts-expect-error plain ES module without types
@@ -146,5 +146,45 @@ describe('nickname rules', () => {
     expect(checkNickname('Admin1').ok).toBe(false);
     // Decomposed Hangul is composed first, so it counts as two syllables.
     expect(checkNickname('여울'.normalize('NFD'))).toEqual({ ok: true, name: '여울' });
+  });
+});
+
+describe('session cookie: Secure only over HTTPS (전송 보안)', () => {
+  const login = async (url: string, headers: Record<string, string> = {}) => {
+    const r = await fetch(`${url}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Saltway': '1', ...headers }, body: JSON.stringify({ id: 'bori', password: 'barley-field' }) });
+    return r.headers.get('set-cookie') ?? '';
+  };
+  const open = async (trustProxy: boolean) => {
+    const store = new Store(join(dir, `a-${trustProxy}.json`));
+    store.add('bori', 'barley-field');
+    const s: Server = createApp({ store, root: dir, trustProxy });
+    await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+    const addr = s.address();
+    return { s, url: `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}` };
+  };
+
+  it('plain HTTP on a LAN keeps working: no Secure, and a forged X-Forwarded-Proto is not believed', async () => {
+    const { s, url } = await open(false);
+    expect(await login(url)).not.toMatch(/Secure/);
+    expect(await login(url, { 'X-Forwarded-Proto': 'https' })).not.toMatch(/Secure/);
+    s.close();
+  });
+
+  it('behind a trusted proxy, https requests get Secure and plain ones do not; the other flags stay', async () => {
+    const { s, url } = await open(true);
+    const secure = await login(url, { 'X-Forwarded-Proto': 'https' });
+    expect(secure).toMatch(/; Secure$/);
+    expect(secure).toMatch(/HttpOnly; SameSite=Strict; Path=\//);
+    expect(await login(url, { 'X-Forwarded-Proto': 'http' })).not.toMatch(/Secure/);
+    expect(await login(url)).not.toMatch(/Secure/);
+    expect(await login(url, { 'X-Forwarded-Proto': 'https, http' })).toMatch(/; Secure$/); // the first hop is the client's
+    s.close();
+  });
+
+  it('isSecure: a TLS socket counts, a header only when the proxy is trusted', () => {
+    expect(isSecure({ socket: { encrypted: true }, headers: {} }, false)).toBe(true);
+    expect(isSecure({ socket: {}, headers: { 'x-forwarded-proto': 'https' } }, false)).toBe(false);
+    expect(isSecure({ socket: {}, headers: { 'x-forwarded-proto': 'HTTPS' } }, true)).toBe(true);
+    expect(isSecure({ socket: {}, headers: {} }, true)).toBe(false);
   });
 });

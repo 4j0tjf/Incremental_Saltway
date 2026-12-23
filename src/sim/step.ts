@@ -3,6 +3,7 @@ import {
   PRESS_OUT_CAP, PRESS_TIME, PRICE, reachOf, scrapeWidth, SHIP_TIME, TICK, UPGRADES, upgradeCost, upgradeLock, yieldPerTile,
   type BuildKind, type Item, type UpgradeKey,
 } from './data';
+import { before as ledgerBefore, movesMoney, record as ledgerRecord } from './ledger';
 import { START } from './map';
 import {
   buyMod, buySale, clearArea, clearSecond, earn, equipMod, hire, inSaleZone, prismBonus, protectedTile, rakeClock, rushHit, salesTick, setArea, shiftRole,
@@ -725,7 +726,9 @@ export function applyCommands(w: World, commands: Command[]) {
   for (const c of commands) {
     const before = PURCHASES.has(c.t) ? kindsOwned(w) : -1;
     const made = w.events.length;
+    const spent = movesMoney(c) ? ledgerBefore(w, c) : null;
     apply(w, c);
+    if (spent) ledgerRecord(w, c, spent); // the purchase ledger (01-4): who, what, how much
     // Say whose command it was, so a refusal or a personal notice reaches only that player in co-op.
     for (let i = made; i < w.events.length; i++) (w.events[i] as GameEvent).by ??= c.pid;
     if (before === 0 && kindsOwned(w) > 0) w.events.push({ type: 'notebook' }); // the first purchase opens the notebook (GDD 33)

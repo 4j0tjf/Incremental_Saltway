@@ -106,6 +106,20 @@ describe('Rooms (pure rules)', () => {
     expect(rooms.rooms.size).toBe(0);
   });
 
+  it('the room view tells how many seconds a dropped seat is still held (board 64 연결 끊김)', () => {
+    const { rooms, tick } = mk();
+    const room = rooms.create('h', 'h').room;
+    rooms.join('b', 'b', room.code);
+    expect(rooms.view(room).seats.map((s: { left: number }) => s.left)).toEqual([0, 0]);
+    rooms.drop('b');
+    tick(6500);
+    expect(rooms.view(room).seats.map((s: { online: boolean; left: number }) => [s.online, s.left])).toEqual([[true, 0], [false, 24]]);
+    tick(40000);
+    expect(rooms.view(room).seats[1].left).toBe(0); // never negative
+    rooms.resume('b');
+    expect(rooms.view(room).seats[1]).toMatchObject({ online: true, left: 0 });
+  });
+
   it('never exposes account ids in the room view', () => {
     const { rooms } = mk();
     const r = rooms.create('secret-account', '여울').room;

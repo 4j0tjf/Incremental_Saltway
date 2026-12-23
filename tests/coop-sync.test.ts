@@ -137,6 +137,25 @@ describe('host → guest', () => {
     expect(checkCommand({ t: 'buy', pid: 1, key: 'speed' }, 2, { w: 64, h: 40 })).toMatchObject({ pid: 2 });
   });
 
+  it('a screen that comes back to a seat it used before numbers its commands after the host\'s last one, so none is dropped', () => {
+    const r = room();
+    r.seat();
+    r.world.s.money = 1000;
+    // The first screen of seat 2 ran three commands, then the person left and joined again with a new screen.
+    for (let i = 1; i <= 3; i++) expect(r.host.receive(r.world, 2, i, { t: 'buy', key: 'speed' })).toBe(true);
+    r.tick();
+    const back = new CoopGuest();
+    back.pid = 2;
+    expect(back.applyFull(JSON.parse(r.host.full(2)) as Full)).toBe('ok');
+    expect(back.acked).toBe(3);
+    const c = { t: 'buy', key: 'range' } as Command;
+    const seq = back.next(c);
+    expect(seq).toBe(4);
+    expect(r.host.receive(r.world, 2, seq!, c)).toBe(true);
+    r.tick();
+    expect(r.world.s.upgrades.range).toBe(1);
+  });
+
   it('keeps the order commands ran in, tick by tick, so a tick can be replayed', () => {
     const r = room();
     r.seat();

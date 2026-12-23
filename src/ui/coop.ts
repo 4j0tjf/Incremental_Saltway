@@ -1,5 +1,6 @@
 // The expedition window (C): boards 63–66, 68, 194–196 of docs/requests/01-prototype.md.
 import type { RoomView } from '../net/coop';
+import { spentTotal, type Purchase } from '../sim/ledger';
 import { esc, icon, keycap, set } from './hud';
 
 export type Fail = 'save' | 'sync' | 'server' | 'closed' | 'replaced';
@@ -9,6 +10,8 @@ export type CoopView =
   | { v: 'menu'; sel: number; offline: boolean; busy: boolean }
   /** The room as the host sees it (board 64), or as anyone sees it from the party panel (board 68). */
   | { v: 'room' }
+  /** The purchases made with the shared money (board 73's list; the approval threshold is still undecided). */
+  | { v: 'ledger' }
   | { v: 'code'; text: string; error: JoinError | null; wait: number; busy: boolean }
   /** Joining: the steps of board 195, each waiting / running / done. */
   | { v: 'joining'; step: 0 | 1 | 2; hostName: string; late: boolean }
@@ -19,10 +22,15 @@ export interface CoopCtx {
   role: 'solo' | 'host' | 'guest';
   pid: number;
   room: RoomView | null;
+  /** Seconds since the room list was received, for a dropped seat's countdown. */
+  since: number;
   /** The personal archipelago's money and bag, shown when saving it failed (board 194). */
   personal: { money: number; bag: number; cap: number };
   /** Static demo build: there is no server PC to meet at. */
   demo: boolean;
+  /** The shared money and the purchase ledger of the archipelago being played. */
+  money: number;
+  purchases: Purchase[];
 }
 
 const hat = (pid: number, size = 56) => `<img class="hat" src="art/player-${((pid - 1) % 4) + 1}.svg" alt="" width="${size}" height="${size}">`;
@@ -60,7 +68,7 @@ export function renderCoop(ui: CoopView, c: CoopCtx) {
       const seats = Array.from({ length: r?.max ?? 4 }, (_, i) => {
         const s = r?.seats.find((x) => x.pid === i + 1);
         if (!s) return `<div class="seat free">${icon('anchor', 40)}<b>빈자리</b><span class="pill paper">초대 가능</span></div>`;
-        return `<div class="seat ${s.pid === c.pid ? 'me' : ''} ${s.online ? '' : 'away'}">${hat(s.pid)}<b>${esc(s.name)}</b><span class="pill ${s.pid === 1 ? '' : 'paper'}">${s.pid === 1 ? '방장' : s.online ? '참가자' : '연결 끊김'}</span></div>`;
+        return `<div class="seat ${s.pid === c.pid ? 'me' : ''} ${s.online ? '' : 'away'}">${hat(s.pid)}<b>${esc(s.name)}</b><span class="pill ${s.pid === 1 ? '' : 'paper'}">${s.pid === 1 && s.online ? '방장' : s.online ? '참가자' : `연결 끊김 · ${Math.max(0, Math.ceil((s.left ?? 0) - c.since))}초`}</span></div>`;
       }).join('');
       const n = r?.seats.length ?? 1;
       const name = r?.seats[0]?.name ?? c.nick;
@@ -68,7 +76,19 @@ export function renderCoop(ui: CoopView, c: CoopCtx) {
         <div class="seats">${seats}</div>
         <div class="conote">${host ? '친구에게 아래 초대 코드를 알려 주세요. 친구가 로그인한 뒤 원정대에서 참가할 수 있어요.' : '방장이 열어 둔 군도에 함께 있어요. 방장이 나가면 방이 닫히고 내 군도로 돌아가요.'}</div>
         ${r ? `<div class="invite">${codeBox(r.code)}<small>초대 코드는 방이 닫히면 쓸 수 없어요.</small></div>` : ''}
-        <div class="cobtns">${btn('E', host ? '흰부두로 돌아가기' : '계속하기', 'ok', 'go')}${btn(null, host ? '방 닫고 내 군도로' : '나가고 내 군도로', 'leave')}</div>`);
+        <div class="cobtns three">${btn('E', host ? '흰부두로 돌아가기' : '계속하기', 'ok', 'go')}${btn('L', '구매 기록', 'ledger')}${btn(null, host ? '방 닫고 내 군도로' : '나가고 내 군도로', 'leave')}</div>`);
+      return;
+    }
+    case 'ledger': {
+      const list = c.purchases.slice().reverse();
+      const names = (pid: number) => esc(c.room?.seats.find((x) => x.pid === pid)?.name ?? (pid === c.pid ? c.nick : `${pid}번`));
+      const at = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      const rows = list.slice(0, 8).map((p) => `<div><span class="t">${at(p.at)}</span><span>${names(p.pid)} · ${esc(p.what)}</span><b class="${p.amount < 0 ? 'neg' : 'pos'}">${p.amount < 0 ? '−' : '+'}${Math.abs(p.amount).toLocaleString('ko-KR')}원</b></div>`).join('');
+      set('modal', `<h2>${icon('coin')}원정대 구매 기록<span class="tag">공동 자금 ${c.money.toLocaleString('ko-KR')}원</span></h2>
+        <div class="stats3"><div><small>기록된 구매</small><b>${c.purchases.length}건</b></div><div><small>기록된 지출</small><b>${spentTotal(c.purchases).toLocaleString('ko-KR')}원</b></div><div><small>확인 기준</small><b>아직 없음</b></div></div>
+        <div class="ledgerlist">${rows || '<p class="empty">아직 구매한 것이 없어요.</p>'}</div>
+        <div class="conote">구매는 누르는 즉시 확정되고, 최근 50건까지 기록해요. 기본 강화는 모두에게 한 번만 적용돼요.${list.length > 8 ? ` 가장 최근 8건을 보여 줘요.` : ''}</div>
+        <div class="cobtns">${btn('E', '돌아가기', 'ok', 'go')}${btn('Esc', '닫기', 'close')}</div>`);
       return;
     }
     case 'code': {

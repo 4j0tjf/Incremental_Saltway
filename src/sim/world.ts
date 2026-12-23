@@ -3,6 +3,7 @@ import {
   upgradeLock, WHEEL_MIN_WATER, type BuildKind, type Item, type UpgradeKey,
 } from './data';
 import { decorSolid, DOCK, generateMap, START, villageDecor } from './map';
+import { normalizePurchases } from './ledger';
 import { inSaleZone, newMarket, newRake, newSell, normalizeMarket, rushBonus, SALE_TIERS } from './market';
 import { newPost, normalizePost, postProps } from './post';
 import { DX, DY, T, type Building, type Derived, type Dir, type Inv, type Player, type Segment, type SimState, type World } from './types';
@@ -42,6 +43,7 @@ export function createState(seed = 1): SimState {
     power: { supply: 0, demand: 0, ratio: 1 },
     post: newPost(),
     market: newMarket(),
+    purchases: [],
   };
 }
 
@@ -71,6 +73,8 @@ export function createWorld(s: SimState = createState()): World {
   normalizePost(s);
   // Saves from before the field shop: nothing new bought, U open if they already sold (GDD 37).
   normalizeMarket(s);
+  // Saves from before the purchase ledger start with an empty one.
+  normalizePurchases(s);
   // The village is fixed scenery: lay out the current one, leaving room for whatever already stands there.
   const taken = new Set<number>();
   for (const b of s.buildings) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) taken.add(y * s.w + x);

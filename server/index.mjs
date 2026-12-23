@@ -30,20 +30,34 @@ const MAX_BODY = 4096;
 const FAIL_LIMIT = 5;
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
 const LOCK_MS = 60 * 1000;
+// A connection that answers neither the browser's automatic pong nor the game's own ping for this long is cut, which
+// starts the seat's 30 s grace. Was 60 s: a pulled cable then held the seat for 90 s.
+const DEAD_MS = 20 * 1000;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
+/**
+ * True when this request reached the server over TLS: either directly, or through a reverse proxy the operator said to trust.
+ * A client-supplied X-Forwarded-Proto is never believed unless SALTWAY_TRUST_PROXY=1 (issue: 서버 PC 전송 보안).
+ */
+export const isSecure = (req, trustProxy) => {
+  if (req.socket && req.socket.encrypted) return true;
+  if (!trustProxy) return false;
+  const v = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
+  return v === 'https';
+};
+
+export function createApp({ store, root = ROOT, now = () => Date.now(), trustProxy = process.env.SALTWAY_TRUST_PROXY === '1' } = {}) {
   /** token → { id, expires } */
   const sessions = new Map();
   /** Start a session for an account and return its cookie header. */
-  const newSession = (id) => {
+  const newSession = (id, req) => {
     const token = randomBytes(32).toString('base64url');
     sessions.set(token, { id, expires: now() + SESSION_MS });
-    return setCookie(token, SESSION_MS / 1000);
+    return setCookie(token, SESSION_MS / 1000, req);
   };
   /** `${ip}|${id}` → { count, first, lockedUntil } */
   const fails = new Map();
@@ -69,7 +83,8 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
     return { token, ...s };
   };
 
-  const setCookie = (token, maxAge) => `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+  // Secure only when the page itself came over HTTPS, so a plain LAN server still works.
+  const setCookie = (token, maxAge, req) => `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isSecure(req, trustProxy) ? '; Secure' : ''}`;
 
   const readBody = (req) => new Promise((ok, fail) => {
     let size = 0;
@@ -133,13 +148,13 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
       fails.delete(key);
       const old = sessionOf(req);
       if (old) sessions.delete(old.token);
-      return json(res, 200, view(a), { 'Set-Cookie': newSession(a.id) });
+      return json(res, 200, view(a), { 'Set-Cookie': newSession(a.id, req) });
     }
 
     const s = sessionOf(req);
     if (path === 'logout') {
       if (s) sessions.delete(s.token);
-      return json(res, 204, null, { 'Set-Cookie': setCookie('', 0) });
+      return json(res, 204, null, { 'Set-Cookie': setCookie('', 0, req) });
     }
     if (path === 'nickname') {
       if (!s) return json(res, 401, { error: 'unauthorized' });
@@ -147,7 +162,7 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
       // A saved name ends the registration session: swap it for a fresh one (GDD 23).
       if (r.ok) {
         sessions.delete(s.token);
-        return json(res, 200, view(r.account), { 'Set-Cookie': newSession(s.id) });
+        return json(res, 200, view(r.account), { 'Set-Cookie': newSession(s.id, req) });
       }
       if (r.code === 'taken') return json(res, 409, { error: 'taken' });
       return json(res, 400, { error: 'rule', message: r.reason });
@@ -208,7 +223,7 @@ export function createApp({ store, root = ROOT, now = () => Date.now() } = {}) {
   const timer = setInterval(() => {
     relay.sweep();
     for (const c of sockets.conns) {
-      if (Date.now() - c.lastSeen > 60000) c.terminate();
+      if (Date.now() - c.lastSeen > DEAD_MS) c.terminate();
       else c.ping();
     }
   }, 5000);
@@ -225,6 +240,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const n = store.list().length;
     console.log(`소금길 서버 PC · http://localhost:${PORT} (같은 네트워크에서는 이 PC의 주소로 접속)`);
     console.log(`계정 ${n}개 · ${DATA}`);
+    if (process.env.SALTWAY_TRUST_PROXY === '1') console.log('프록시 신뢰 켜짐 · X-Forwarded-Proto: https 인 요청에만 쿠키에 Secure 를 붙입니다.');
+    else if (!['127.0.0.1', 'localhost', '::1'].includes(HOST)) {
+      console.log('주의: 지금은 HTTP 입니다. 같은 네트워크의 다른 사람이 비밀번호와 협동 메시지를 볼 수 있어요.');
+      console.log('      믿을 수 있는 사설망에서만 쓰거나, README 의 "HTTPS 로 열기" 대로 프록시를 앞에 두세요.');
+    }
     if (!n) console.log('계정이 없습니다. npm run account -- add <아이디> 로 먼저 발급하세요.');
     if (!existsSync(join(ROOT, 'index.html'))) console.log('dist/ 가 없습니다. npm run build 를 먼저 실행하세요.');
   });
